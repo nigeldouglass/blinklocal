@@ -206,7 +206,7 @@ The app never deletes anything from the USB drive or your Blink account. **Setti
 
 | Group | Pages |
 |---|---|
-| Account | Sign-in, Blink account, Family accounts, Appearance, App version |
+| Account | Sign-in, Blink account, Family accounts, Appearance, About this app |
 | Alerts | What to alert, Alerts by camera, Packages, Unusual activity, Quiet hours, Phone set-up, Alerts for everyone, Alerts from the Blink app |
 | Cameras and clips | Camera pictures, Regular photos, Saving clips, Clip pictures, Moments, Copies for sharing, Highlights, Arming schedule, USB drive |
 | AI | Tags and summaries, Tags the AI can use, AI server, Models, Tag older clips, Learning from corrections |

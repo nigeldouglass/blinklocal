@@ -29,6 +29,7 @@
     stack: '<path d="M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4"/>',
     shield: '<path d="M12 3.500l7 2.500v5.500c0 4.500-3 7.500-7 9-4-1.500-7-4.500-7-9V6z"/>',
     help: '<circle cx="12" cy="12" r="8"/><path d="M9.700 9.800a2.400 2.400 0 1 1 3.300 2.300c-.7.3-1 .8-1 1.600M12 16.300h.1"/>',
+    github: '<path transform="translate(2 2) scale(1.25)" fill="currentColor" stroke="none" d="M8 0C3.580 0 0 3.580 0 8c0 3.540 2.290 6.530 5.470 7.590.4.070.55-.17.55-.38 0-.19-.01-.82-.01-1.490-2.010.37-2.530-.49-2.690-.94-.09-.23-.48-.94-.82-1.130-.28-.15-.68-.52-.01-.53.63-.01 1.080.58 1.230.82.72 1.210 1.870.87 2.330.66.07-.52.28-.87.51-1.070-1.780-.2-3.640-.89-3.640-3.950 0-.87.31-1.590.82-2.150-.08-.2-.36-1.020.08-2.120 0 0 .67-.21 2.200.82.64-.18 1.320-.27 2-.27s1.360.09 2 .27c1.530-1.040 2.200-.82 2.200-.82.44 1.100.16 1.920.08 2.120.51.56.82 1.270.82 2.150 0 3.070-1.870 3.750-3.650 3.950.29.25.54.73.54 1.480 0 1.070-.01 1.930-.01 2.200 0 .21.15.46.55.38A8.010 8.010 0 0 0 16 8c0-4.420-3.580-8-8-8z"/>',
     clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/>'
   });
 
@@ -197,10 +198,15 @@
     });
   }
 
+  var REPO = "https://github.com/nigeldouglass/blinklocal";
+
   async function about(body) {
     body.innerHTML = card(row("Version", "", '<span class="val">' + esc(UI.version()) + "</span>") +
       row("Updates", "The app checks for a new version whenever you come back to it. There is no need to clear Safari's cache.")) +
-      acts('<button class="btn" id="upd">Check now</button>');
+      acts('<button class="btn" id="upd">Check now</button>') +
+      '<h3 class="sgrp">Source code</h3>' +
+      card(row("BlinkLocal is open source", "The guide, the code and a place to report a problem are on GitHub.",
+        '<a class="btn" href="' + REPO + '" target="_blank" rel="noopener noreferrer">' + icon("github") + "GitHub</a>"));
     onClick(body, "upd", async function () {
       if (await UI.checkVersion(true)) return;
       UI.toast("You have the newest version", "ok");
@@ -866,7 +872,7 @@
     { id: "signin", group: "Account", icon: "person", title: "Sign-in", text: "Who can open this app", words: "password account sign out email", draw: signin },
     { id: "blink", group: "Account", icon: "link", title: "Blink account", text: "The connection to your cameras", words: "code otp login session", draw: blink },
     { id: "look", group: "Account", icon: "look", title: "Appearance", text: "Dark or light", words: "theme colour", draw: look },
-    { id: "about", group: "Account", icon: "refresh", title: "App version", text: "Check for an update", words: "safari cache update reload", draw: about },
+    { id: "about", group: "Account", icon: "refresh", title: "About this app", text: "Version, updates and GitHub", words: "app version safari cache update reload source code repo bug issue", draw: about },
     { id: "alerts", group: "Alerts", icon: "bell", title: "What to alert", text: "Your own choice of cameras and subjects", words: "notifications push person vehicle animal hedgehog package low battery armed motion snooze pause group nearby", draw: alerts },
     { id: "alertcams", group: "Alerts", icon: "cameras", title: "Alerts by camera", text: "Turn one off, pause it, or choose differently", words: "snooze pause mute camera zone", draw: function (b) { return window.AlertRules.cameras(b); } },
     { id: "packages", group: "Alerts", icon: "parcel", title: "Packages", text: "Alerts for deliveries, on cameras you choose", words: "package parcel delivery courier post front door", draw: function (b) { return window.AlertRules.packages(b); } },
