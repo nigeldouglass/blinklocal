@@ -58,11 +58,15 @@ class Worth(unittest.TestCase):
         self.assertGreater(sure, doubt)
         self.assertGreater(sure, other)
 
-    def test_night_is_wildlife_only(self):
-        self.assertEqual(self.value("night", tags=["person"]), 0)
-        self.assertEqual(self.value("night", tags=["person", "dog"]), 0)
-        self.assertEqual(self.value("night", favourite={"by": "N"}), 0)
-        self.assertGreater(self.value("night", tags=["badger"]), 0)
+    def test_overnight_takes_anything_but_puts_animals_first(self):
+        for clip in ({"tags": ["person"]}, {"tags": ["package"]},
+                     {"favourite": {"by": "N"}}):
+            self.assertGreater(self.value("night", **clip), 0)
+        self.assertGreater(self.value("night", tags=["badger"]),
+                           self.value("night", tags=["person"]))
+        self.assertGreater(self.value("day", tags=["person"]),
+                           self.value("day", tags=["badger"]))
+        self.assertEqual(self.value("night", tags=["wall"]), 0)
 
 
 class Choosing(unittest.TestCase):

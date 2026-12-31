@@ -219,6 +219,15 @@ def _clip_for(clip_id, req):
     return clip
 
 
+def _need_ai():
+    """The pages hide these actions without an AI; an old page may not."""
+    if not service.is_set_up():
+        raise HTTPException(
+            status_code=409,
+            detail="No AI is set up on this server, so it can't look at clips. "
+                   "An admin can add one in Settings, under AI server.")
+
+
 @router.post("/tag/{clip_id}")
 def tag_clip(clip_id: str, req: Optional[TagRequest] = Body(default=None)):
     """Tag one clip (the button on a clip's page).
@@ -230,6 +239,7 @@ def tag_clip(clip_id: str, req: Optional[TagRequest] = Body(default=None)):
     which is where the wait belongs. service.tag_clip does the same work
     as tag_clip_async, in this thread.
     """
+    _need_ai()
     req = req or TagRequest()
     clip = _clip_for(clip_id, req)
     try:
@@ -252,6 +262,7 @@ def refresh_clip(clip_id: str, req: Optional[TagRequest] = Body(default=None)):
     one place prior context is sent: /tag and the backfill/redo jobs
     start from a clean slate.
     """
+    _need_ai()
     req = req or TagRequest()
     clip = _clip_for(clip_id, req)
     meta = service.get_record(clip_id) or {}
@@ -302,6 +313,7 @@ def backfill_start(body: BackfillRequest = Body(default=None),
         raise HTTPException(
             status_code=400,
             detail=f"mode must be one of {', '.join(backfill.MODES)}")
+    _need_ai()
     clip_store = _CLIP_STORE["store"]
     if clip_store is None:
         # main.py wires only the router, so no ClipStore is set: fall

@@ -38,6 +38,20 @@ _CLIP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}\Z")
 # Clips that leave the drive within this time count as one loss.
 LOSS_WINDOW = dt.timedelta(hours=24)
 
+# How many deleted clips are remembered, the newest first to stay.
+MAX_DELETED = 5000
+
+
+def same_clip(rec):
+    """What stays the same about a clip when Blink gives it a new id:
+    its camera, time and size. None when any of them is missing, and for
+    a recording made in this app, which Blink never lists."""
+    camera, at = rec.get("camera"), rec.get("timestamp")
+    size = rec.get("drive_size") or rec.get("size")
+    if not (isinstance(camera, str) and at and size) or rec.get("source") == "live":
+        return None
+    return (camera.strip(), str(at), int(size))
+
 
 def validate_clip_id(clip_id) -> str:
     """Return the ID as a string, or raise ValueError if it is not a
@@ -171,6 +185,11 @@ class ClipStore:
         """Add or update records from the drive's clip list. Everything
         else already on a record is kept.
 
+        Blink can list a clip again under a new id. It is then still the
+        same record, with its files, tags and favourite, and drive_id
+        says what Blink calls it now. A clip somebody deleted here is not
+        added again.
+
         complete says the list is the whole drive. Clips missing from two
         complete lists in a row are marked in_manifest=False and stay in
         the index. Only clips from `cameras` are marked: blinkpy leaves
@@ -178,16 +197,41 @@ class ClipStore:
         with self._lock:
             now = _now_iso()
             listed = set()
+            clips = self._data["clips"]
+            by_drive = {str(r.get("drive_id") or i): i for i, r in clips.items()}
+            by_same = self._by_same()
+            deleted = {tuple(k) for k in self._data.get("deleted", [])}
+            in_list = {str(r["id"]) for r in records}
             for rec in records:
-                cid = str(rec["id"])
+                cid = drive_id = str(rec["id"])
                 if not is_valid_clip_id(cid):
                     # Never index an ID that cannot be used safely as
                     # a filename; a poisoned manifest must not put
                     # traversal IDs into the store.
                     logging.getLogger(__name__).warning("skipping manifest record with unsafe id %r", cid)
                     continue
+                same = same_clip(rec)
+                if drive_id in by_drive:
+                    cid = by_drive[drive_id]
+                elif same in by_same:
+                    cid = by_same[same]
+                    if str(clips[cid].get("drive_id") or cid) in in_list:
+                        continue    # listed twice: the id we have still works
+                elif same in deleted:
+                    continue
                 listed.add(cid)
-                merged = dict(self._data["clips"].get(cid, {}))
+                merged = dict(clips.get(cid, {}))
+                if merged and str(merged.get("drive_id") or cid) != drive_id \
+                        and merged.get("state") == STATE_FAILED \
+                        and not os.path.exists(self.clip_path(cid)):
+                    # It failed under an id that no longer works.
+                    merged.update(state=STATE_INDEXED, error=None)
+                merged.pop("drive_id", None)
+                if drive_id != cid:
+                    merged["drive_id"] = drive_id
+                by_drive[drive_id] = cid
+                if same:
+                    by_same[same] = cid
                 camera = rec.get("camera")
                 if isinstance(camera, str):
                     # Blink account names can carry stray spaces; keep
@@ -208,6 +252,7 @@ class ClipStore:
                     "event": rec.get("event") or merged.get("event") or "Motion",
                     "timestamp": rec.get("timestamp"),
                     "size": rec.get("size"),
+                    "drive_size": rec.get("size"),
                     "size_label": bytes_label(rec.get("size")),
                     "in_manifest": True,
                     "cached": os.path.exists(self.clip_path(cid)),
@@ -227,8 +272,36 @@ class ClipStore:
                         left.append(rec)
                 if left:
                     self._note_loss(left)
+                self._drop_empty_repeats()
             self._save()
             return len(records)
+
+    def _by_same(self):
+        """same_clip -> record id. Of several, the one worth most: with a
+        video here, then a favourite, then on the drive."""
+        out = {}
+        for cid, rec in self._data["clips"].items():
+            same = same_clip(rec)
+            if same is None:
+                continue
+            worth = (bool(rec.get("cached")), bool(rec.get("favourite")),
+                     bool(rec.get("in_manifest")))
+            if same not in out or worth > out[same][0]:
+                out[same] = (worth, cid)
+        return {same: cid for same, (_, cid) in out.items()}
+
+    def _drop_empty_repeats(self):
+        """Take out records left from an id Blink no longer uses, when the
+        clip is listed under another one and there is nothing to lose."""
+        best = self._by_same()
+        for cid, rec in list(self._data["clips"].items()):
+            if (best.get(same_clip(rec), cid) != cid
+                    and rec.get("in_manifest") is False
+                    and not rec.get("favourite")
+                    and not rec.get("thumbnail_cached")
+                    and rec.get("state") not in (STATE_QUEUED, STATE_DOWNLOADING)
+                    and not os.path.exists(self.clip_path(cid))):
+                del self._data["clips"][cid]
 
     def _note_loss(self, left):
         """Note when these clips left the drive, and how much of it went
@@ -302,6 +375,11 @@ class ClipStore:
                     pass
             del self._data["clips"][str(clip_id)]
             self._removed.add(str(clip_id))
+            same = same_clip(rec)
+            if same:
+                before = [k for k in self._data.get("deleted", [])
+                          if tuple(k) != same]
+                self._data["deleted"] = (before + [list(same)])[-MAX_DELETED:]
             self._save()
             return None
 

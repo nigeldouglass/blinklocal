@@ -150,6 +150,16 @@ class DiaryTests(LondonTime):
         few = counting.diary(clips[::4], now=NOW)["trend"]
         self.assertFalse(few["enough"])
 
+    def test_when_and_where_each_was_last_seen(self):
+        d = counting.diary([clip("a", "2026-12-29T20:00:00", ["cat"], camera="Gate"),
+                            clip("b", "2026-12-30T20:00:00", ["cat"], camera="Drive"),
+                            clip("c", "2026-12-30T20:05:00", ["cat"], camera="Drive"),
+                            clip("d", "2026-12-30T21:00:00", ["fox"], camera="Gate")], now=NOW)
+        cat = d["animals"][0]
+        self.assertEqual(cat["latest"], {"clip": "c", "camera": "Drive", "time": "2026-12-30T20:05:00"})
+        self.assertEqual({c["name"]: c["last"] for c in cat["cameras"]},
+                         {"Drive": "2026-12-30T20:05:00", "Gate": "2026-12-29T20:00:00"})
+
     def test_no_clips(self):
         d = counting.diary([], days=7, now=NOW)
         self.assertEqual((d["visits"], d["animals"], d["nights"]), (0, [], []))

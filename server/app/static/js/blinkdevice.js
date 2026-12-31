@@ -22,7 +22,7 @@
   /* A closed panel. Opening it asks Blink for the setting. */
   B.nightVision = function (box, cam) {
     if (!box || !S.parts.isAdmin()) return;
-    box.insertAdjacentHTML("beforeend", '<details class="card nightv"><summary>Night vision</summary><div class="nvbody" role="status"></div></details>');
+    box.insertAdjacentHTML("beforeend", '<details class="fold nightv"><summary>Night vision</summary><div class="nvbody" role="status"></div></details>');
     var panel = box.lastElementChild, body = panel.querySelector(".nvbody"), turn = 0, busy = false;
 
     function say(html, again) {

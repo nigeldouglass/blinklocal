@@ -42,11 +42,11 @@ The pictures use demo data, with plain colours in place of camera pictures.
 
 ### On a computer
 
-![The Home page, with the latest clips and live cameras](screenshots/home.jpg)
+![The Home page, with the latest sightings, live cameras and highlights](screenshots/home.jpg)
 
 | Library | Cameras |
 |---|---|
-| ![A clip open in the library with its description and tags](screenshots/library.jpg) | ![The cameras, with batteries and temperatures](screenshots/cameras.jpg) |
+| ![The clip list and timeline, with a clip open beside them](screenshots/library.jpg) | ![The cameras, with batteries, temperatures and last clips](screenshots/cameras.jpg) |
 
 ### On a phone
 
@@ -56,12 +56,14 @@ The pictures use demo data, with plain colours in place of camera pictures.
 
 **Clips**
 
-- A library of every clip, searched by word, camera, tag or date, with favourites and a timeline for each camera.
+- A library of every clip, searched by word, camera, tag or date, with favourites.
+- A timeline above the list, with a line for each camera. Swipe back to the oldest clip. It follows the filters you choose.
+- A **Sync now** button that asks the USB drive for new clips, and the time of the last check.
 - Clips recorded close together, by one camera or several, are shown and played as one Moment. The gap is 45 seconds unless you change it. Share it as one video or as one per camera.
 - Tag, share, download or delete several clips at once.
 - AI tags and a one-sentence description for each clip, from a model at home or an online one. Optional.
-- A diary of animal visits, with times and trends.
-- Daily highlight videos, and regular photos that can be joined into a video of the season.
+- A diary of animal visits: which animals, on which cameras, at what hours, and trends by week.
+- Two highlight videos a day, one of the day and one overnight, and regular photos that can be joined into a video of the season.
 
 **Cameras**
 
@@ -79,6 +81,7 @@ The pictures use demo data, with plain colours in place of camera pictures.
 **Running it**
 
 - Admin and family accounts.
+- Sign in to Blink from the app, so your Blink password doesn't have to be saved in a file.
 - A zip backup to download, automatic backups to a network drive or folder, and restore from either.
 - A health page for the cameras, batteries, USB drive, server, AI and alerts.
 - Help inside the app, with a search box.
@@ -129,7 +132,6 @@ Live view was built and tested with battery cameras. Other Blink models may not 
 
    | Line | What to put |
    |---|---|
-   | `BLINK_EMAIL`, `BLINK_PASSWORD` | your sign-in for the Blink app |
    | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | a new sign-in for this app, of your own choice |
    | `NTFY_USER`, `NTFY_PASSWORD` | a new name and password for the alert server. Docker won't start without them |
    | `TZ` | your time zone, such as `Europe/London` |
@@ -141,10 +143,12 @@ Live view was built and tested with battery cameras. Other Blink models may not 
    ```
 
 5. Open `http://localhost:8090` and sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
-6. If Blink sends a one-time code, type it in **Settings, Blink account**. The app then stays signed in.
+6. On the Home page, sign in with the email and password from the Blink app. If Blink sends a one-time code, type it there too. The app then stays signed in, and doesn't save your password.
 7. Check **Settings, System health**. It says what to do about anything that isn't working.
 
 The first clips take a while to appear, because the sync module sends them one at a time.
+
+If you'd rather not type your Blink sign-in on the page, put it in `.env` as `BLINK_EMAIL` and `BLINK_PASSWORD` before step 4.
 
 ## Use it from phones and other computers
 
@@ -191,10 +195,14 @@ iPhone alerts can be hours late unless `.env` has `NTFY_UPSTREAM=https://ntfy.sh
 
 ## Using the app
 
-The app has four pages: Home, Cameras, Library and Settings.
+The app has four pages: Home, Cameras, Library and Settings. Home shows the latest sightings, the cameras, the newest highlight video and anything that needs your attention.
 
-- **Watch live:** open Cameras, choose one and press **Watch live**. One camera plays at a time, and Blink ends a live view after about five minutes. **Record** keeps it in the library.
-- **Find a clip:** open the Library and type a camera, a tag or a few words. Filters narrow it by camera, by what was seen and by date. Drag along the timeline above the list to look through a day.
+- **Check for new clips:** press **Sync now** on Home, or the round arrow in the Library. In the app on your Home Screen you can also pull the page down. The time of the last check is under the title.
+- **Watch live:** press a camera's picture on Home or Cameras. One camera plays at a time, and Blink ends a live view after about five minutes. **Record** keeps it in the library.
+- **Find a clip:** open the Library and type a camera, a tag or a few words. Filters narrow it by camera, by what was seen and by date.
+- **Look back:** swipe the timeline above the list, or use its arrows, to go to earlier days. Tap it to see the clip at that time. Pinch it, press **+** or **−**, or hold Ctrl or Cmd and scroll with a mouse to zoom in to a few hours or out to every day. **One day** shows a single day.
+- **See which animals visit:** open **Diary** in the Library. Choose an animal to see where and when it was noted, and every visit.
+- **Get a new camera picture:** press the three dots under the camera on the Cameras page. Motion detection for that camera is there too.
 - **Change several clips:** press **Select** in the Library, tick them, and choose from the bar at the bottom.
 - **Keep a clip:** press its star. Favourites aren't cleared to make space.
 - **Arm or disarm:** use the Cameras page, or set times in **Settings, Arming schedule**.
@@ -219,7 +227,7 @@ Some pages are for admins only.
 
 ### AI tags and descriptions
 
-Without an AI model, clips still copy, play and alert, but have no tags or descriptions.
+Without an AI model, clips still copy, play and alert, but have no tags or descriptions. The Ask AI buttons only show once a model is set up.
 
 1. For a model at home, run a server that speaks the OpenAI API, such as Ollama or LM Studio, with a model that can read pictures. Put its address in **Settings, AI server**. From inside Docker Desktop, the same computer is `http://host.docker.internal` and the port.
 2. For an online model, add one from OpenAI, Anthropic, Google Gemini or OpenRouter in **Settings, Models**, with your own API key. The company may charge you. Pictures from clips go to it only after an admin agrees on that page.
@@ -242,7 +250,7 @@ Run `docker compose up -d` after changing any of these.
 
 | Name | Needed | What |
 |---|---|---|
-| `BLINK_EMAIL`, `BLINK_PASSWORD` | yes | your Blink sign-in |
+| `BLINK_EMAIL`, `BLINK_PASSWORD` | no | your Blink sign-in. Leave them blank to sign in on the Home page |
 | `BLINK_OTP` | no | leave blank and type the code in the app |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | yes | the first admin account, made on the first start |
 | `NTFY_USER`, `NTFY_PASSWORD` | yes | the alert server's own admin account |
@@ -279,8 +287,8 @@ Open pages reload themselves. To go back, run `docker tag blinklocal-webapp:befo
 |---|---|
 | Docker says `NTFY_USER is required` | Fill in `NTFY_USER` and `NTFY_PASSWORD` in `.env` |
 | Docker says a port is already in use | Change `WEBAPP_PORT`, `WEBAPP_HTTPS_PORT` or `NTFY_PORT` in `.env`, then use the new number in the addresses |
-| It isn't signed in to Blink | Open **Settings, Blink account** and sign in again. Blink may send a code |
-| No clips appear | Check that the USB drive is in the sync module, and that local storage is on in the Blink app |
+| It isn't signed in to Blink | An admin can sign in again in **Settings, Blink account**. Blink may send a code |
+| No clips appear | Press **Sync now** on Home. If it says the USB drive didn't answer, check that the USB drive is in the sync module, and that local storage is on in the Blink app |
 | A phone can't open the app | Check `SERVER_IP` and `WEBAPP_BIND`, that the phone is on the same network, and the computer's firewall |
 | Sharing doesn't work on a phone | Use the https address and trust the certificate |
 | iPhone alerts are late | Set `NTFY_UPSTREAM=https://ntfy.sh` |

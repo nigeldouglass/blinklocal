@@ -171,7 +171,7 @@
 
   var at = S.SECTIONS.map(function (s) { return s.id; }).indexOf("signin") + 1;
   S.SECTIONS.splice(at, 0,
-    { id: "people", group: "Account", icon: "person", admin: true, title: "Family accounts", text: "Who has an account, and what they can do",
+    { id: "people", group: "Account", icon: "people", admin: true, title: "Family accounts", text: "Who has an account, and what they can do",
       words: "users people add remove password role admin member", draw: list });
   S.SECTIONS.push(
     { id: "person", parent: "people", title: "Account", draw: person },

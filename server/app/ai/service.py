@@ -1212,10 +1212,14 @@ def strip_motion_tags():
 
 # --- public entry point ----------------------------------------------------
 
+def _mock_asked_for():
+    return os.environ.get("AI_MOCK", "").strip().lower() in ("1", "true", "yes")
+
+
 def effective_mode(settings=None):
     """Resolve the mode actually used: settings, plus the AI_MOCK env var."""
     settings = settings or store.load_settings()
-    if os.environ.get("AI_MOCK", "").strip() in ("1", "true", "yes"):
+    if _mock_asked_for():
         return "mock"
     mode = settings.get("mode", "auto")
     if mode != "mock" and store.online_service(store.resolve_model(settings)):
@@ -1225,6 +1229,12 @@ def effective_mode(settings=None):
             or (store.resolve_model(settings) or {}).get("endpoint")):
         return "mock"          # nothing configured: dry-run instead of failing
     return mode
+
+
+def is_set_up(settings=None):
+    """Whether there is an AI to ask. Without one the mock mode would only
+    make tags up. AI_MOCK=1 asks for exactly that, so it counts."""
+    return effective_mode(settings) != "mock" or _mock_asked_for()
 
 
 def tag_clip(clip, thumbnail_path=None, force_mock=False, frame_mode=None,

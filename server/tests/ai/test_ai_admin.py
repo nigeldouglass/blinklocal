@@ -14,12 +14,14 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.account import register_account, sessions, settings_store
 from app.account import store as account_store
+from app.ai import service
 from app.ai import store as ai_store
 from app.ai.router import router
 
@@ -60,6 +62,32 @@ class AiGateTestCase(unittest.TestCase):
 
     def sign_in_user(self):
         return self._sign_in(USER_EMAIL, USER_PASSWORD, "user")
+
+
+class TestNoAi(AiGateTestCase):
+    """Without an AI the pages hide these; the server refuses them too."""
+
+    def test_no_made_up_tags(self):
+        self.sign_in_admin()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("AI_MOCK", None)
+            self.assertFalse(service.is_set_up())
+            with mock.patch.object(service, "tag_clip") as asked:
+                for path in ("tag/1", "refresh/1", "backfill"):
+                    got = self.client.post("/api/ai/" + path, json={})
+                    self.assertEqual(got.status_code, 409, path)
+                    self.assertIn("No AI is set up", got.json()["detail"])
+            asked.assert_not_called()
+
+    def test_an_ai_at_home_or_the_test_mode_counts(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("AI_MOCK", None)
+            ai_store.update_settings({"ai_server_url": "http://192.168.1.50:8080"})
+            self.assertTrue(service.is_set_up())
+            ai_store.update_settings({"mode": "mock"})
+            self.assertFalse(service.is_set_up())
+            os.environ["AI_MOCK"] = "1"
+            self.assertTrue(service.is_set_up())
 
 
 class TestAdminGate(AiGateTestCase):

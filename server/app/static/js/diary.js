@@ -77,21 +77,26 @@
     }), "Visits by hour. " + words + " The table below has every hour.") + axis() + '<p class="dread muted" aria-hidden="true">' + ASK + "</p>" +
       table("Visits by hour", ["Hour", "Visits"], FROM_NOON.filter(function (x) { return hours[x]; }).map(function (x) { return [hourSpan(x), hours[x]]; }));
   }
-  /* One strip of 24 hours per animal, darker for more visits. */
-  function hourStrips(animals) {
-    var top = Math.max.apply(null, animals.map(function (a) { return Math.max.apply(null, a.hours); }));
-    return '<div class="dstrips">' + animals.map(function (a) {
-      return '<div><b>' + esc(name(a.animal)) + '</b><div class="dstrip" role="img" aria-label="' + esc(name(a.animal)) + ": busiest " +
-        busiest(a.hours).slice(0, 3).map(hourSpan).join(", ") + '. The table below has every hour.">' + FROM_NOON.map(function (x) {
+  /* Each animal: picture, cameras, visits, and a strip of 24 hours that is
+   * darker for more visits. All strips share one scale. */
+  function animalList(d) {
+    var top = Math.max.apply(null, d.animals.map(function (a) { return Math.max.apply(null, a.hours); }).concat(1));
+    function count(n) { return '<span class="n"><b>' + n + "</b> visit" + (n === 1 ? "" : "s") + "</span>"; }
+    return '<div class="anh"><h2>Visits by animal and hour</h2>' + (d.animals.length ? axis() : "") + "</div>" + d.animals.map(function (a) {
+      return '<a class="an" href="#/diary/' + encodeURIComponent(a.animal) + '">' + V.clipPicture(a.latest.clip) + '<span class="t"><b>' + esc(name(a.animal)) + "</b><small>" +
+        esc(a.cameras.map(function (c) { return c.name + " " + c.visits; }).join(", ")) + "</small></span>" + count(a.visits) +
+        '<span class="ls">Last seen ' + esc(V.recent(a.latest.time)) + '</span><span class="dstrip" role="img" aria-label="Busiest ' +
+        busiest(a.hours).slice(0, 3).map(hourSpan).join(", ") + '">' + FROM_NOON.map(function (x) {
           var n = a.hours[x];
           return '<span data-tip="' + esc(name(a.animal) + ", " + hourSpan(x) + ": " + many(n, "visit")) + '"><i' + (n ? ' style="opacity:' + (0.3 + 0.7 * n / top).toFixed(2) + '"' : ' class="zero"') + "></i></span>";
-        }).join("") + "</div></div>";
-    }).join("") + "</div>" + axis() + '<p class="dread muted" aria-hidden="true">' + ASK + "</p>" +
-      '<p class="dscale muted" aria-hidden="true"><i style="opacity:' + (0.3 + 0.7 / top).toFixed(2) + '"></i>1 visit' + (top > 1 ? "<i></i>" + top + " visits" : "") + "</p>" +
-      table("Visits by animal and hour", ["Hour"].concat(animals.map(function (a) { return name(a.animal); })),
-        FROM_NOON.filter(function (x) { return animals.some(function (a) { return a.hours[x]; }); }).map(function (x) {
-          return [hourName(x)].concat(animals.map(function (a) { return a.hours[x]; }));
-        }));
+        }).join("") + "</span>" + icon("fwd", "go") + "</a>";
+    }).join("") + (d.unsure.visits ? '<a class="an uns" href="#/diary/unsure"><span class="t"><b>Unsure</b><small>Not counted in the total</small></span>' + count(d.unsure.visits) + icon("fwd", "go") + "</a>" : "") +
+      (d.animals.length ? '<p class="dscale muted"><span aria-hidden="true"><i style="opacity:' + (0.3 + 0.7 / top).toFixed(2) + '"></i>1 visit' + (top > 1 ? "<i></i>" + top + " visits in that hour" : "") +
+        '</span><span class="dread" aria-hidden="true"></span></p>' +
+        table("Visits by animal and hour", ["Hour"].concat(d.animals.map(function (a) { return name(a.animal); })),
+          FROM_NOON.filter(function (x) { return d.animals.some(function (a) { return a.hours[x]; }); }).map(function (x) {
+            return [hourName(x)].concat(d.animals.map(function (a) { return a.hours[x]; }));
+          })) : "");
   }
 
   function trend(t) {
@@ -104,7 +109,7 @@
     return columns(w.map(function (x) {
       return { n: x.visits, cap: w.length <= 8, tip: D.show(x.start) + " to " + D.show(x.end) + ": " + many(x.visits, "visit") };
     }), label + ". The table below has every week.").replace('class="dcols"', 'class="dcols weeks"') +
-      '<div class="daxis ends" aria-hidden="true"><span>' + D.show(w[0].start) + "</span><span>" + D.show(w[w.length - 1].start) + "</span></div>" +
+      '<div class="daxis ends' + (w.length <= 5 ? " each" : "") + '" aria-hidden="true">' + (w.length <= 5 ? w : [w[0], w[w.length - 1]]).map(function (x) { return "<span>" + D.show(x.start) + "</span>"; }).join("") + "</div>" +
       '<p class="dread muted" aria-hidden="true">' + ASK + "</p>" +
       '<p class="muted">Full weeks only, by the Monday they start on. A week also looks quiet if a camera was off or clips were deleted before this server listed them.</p>' +
       table("Visits by week", ["Week", "Visits"], w.map(function (x) { return [D.show(x.start) + " to " + D.show(x.end), x.visits]; }));
@@ -114,8 +119,8 @@
     function visit(v) {
       return clipLink(v.clip, V.clock(v.time)) + (one ? "" : " " + esc(v.animal)) + " at " + esc(v.camera);
     }
-    return '<div class="card dnights">' + list.slice(0, shown.nights).map(function (n) {
-      return '<div class="row"><div><b>Night of ' + D.show(n.night) + "</b><small>" +
+    return '<div class="dnights">' + list.slice(0, shown.nights).map(function (n) {
+      return '<div class="line"><div><b>Night of ' + D.show(n.night) + "</b><small>" +
         (n.visits === 1 ? "Only visit " + visit(n.first) : "First " + visit(n.first) + "<br>Last " + visit(n.last)) + '</small></div><span class="val">' + many(n.visits, "visit") + "</span></div>";
     }).join("") + "</div>" + (list.length > shown.nights ? '<button class="btn wide gap" data-more="nights">Show more nights</button>' : "");
   }
@@ -127,9 +132,9 @@
     return list.indexOf("rodent") >= 0 ? "rodent, kind not known" : "animal, kind not known";
   }
   function visitList(d) {
-    var html = '<div class="rows tlgrid">' + d.visit_list.slice(0, shown.visits).map(function (v) {
+    var html = '<div class="visg">' + d.visit_list.slice(0, shown.visits).map(function (v) {
       var a = v.clips[0], b = v.clips[v.clips.length - 1], from = V.clock(a.time), to = V.clock(b.time);
-      return '<div class="card dvisit"><a class="clip" href="' + clipHref(a.id) + '" data-clip="' + esc(a.id) + '">' + V.clipPicture(a.id) +
+      return '<div class="dvisit"><a class="kid vis" href="' + clipHref(a.id) + '" data-clip="' + esc(a.id) + '">' + V.clipPicture(a.id) +
         '<span class="t"><b>' + esc(v.camera) + "</b><small>" + D.show(D.key(a.time)) + " · " + from + (to === from ? "" : " to " + to) + "</small>" +
         "<small>" + many(v.clips.length, "clip") + "</small>" +
         (v.maybe.length ? '<span class="pills wrapped"><span class="pill">' + esc(V.cap(maybe(v.maybe))) + "</span></span>" : "") + "</span></a>" +
@@ -140,52 +145,47 @@
     return html + (d.visit_list.length > shown.visits ? '<button class="btn wide gap" data-more="visits">Show older visits</button>' : "");
   }
 
-  function section(title, inner, card) {
-    return '<section><h2 class="dh">' + title + "</h2>" + (card === false ? inner : '<div class="card box">' + inner + "</div>") + "</section>";
+  function section(title, inner) {
+    return '<section><div class="sec"><h2>' + title + "</h2></div>" + inner + "</section>";
   }
   function about(d) {
-    return '<section class="card box dabout"><h2>How visits are counted</h2><p>Clips of the same animal on the same camera count as one visit when each starts within ' + d.gap_minutes +
-      " minutes of the one before. Days run from noon to noon, so a night stays together. An animal seen by two cameras counts at both.</p>" +
-      "<h2>How far to trust it</h2><p>The AI names the animals from the pictures and gets some wrong. It often mixes up hedgehogs, rats and mice, and older clips are the least reliable. " +
+    return '<section class="dabout"><details class="fold"><summary>How visits are counted</summary><p>Clips of the same animal on the same camera count as one visit when each starts within ' + d.gap_minutes +
+      " minutes of the one before. Days run from noon to noon, so a night stays together. An animal seen by two cameras counts at both.</p></details>" +
+      '<details class="fold"><summary>How far to trust it</summary><p>The AI names the animals from the pictures and gets some wrong. It often mixes up hedgehogs, rats and mice, and older clips are the least reliable. ' +
       "A clip tagged with several animals counts as unsure. So does one tagged possum or porcupine, which don't live wild in the UK. " +
-      "Tags added by a person always win, so correcting a clip's tags corrects the diary.</p></section>";
+      "Tags added by a person always win, so correcting a clip's tags corrects the diary.</p></details></section>";
   }
 
   function overview(d) {
-    if (!d.clips) return '<div class="card empty gap"><h2>No clips in this period</h2><p>Choose a longer one.</p></div>';
-    var items = d.animals.map(function (a) {
-      return { name: name(a.animal), n: a.visits, href: "#/diary/" + encodeURIComponent(a.animal), note: "Most often at " + a.cameras[0].name };
-    });
-    items.forEach(function (i, k) {
-      var c = d.animals[k].cameras;
-      if (c.length === 1) i.note = c[0].name;
-      else if (c[0].visits === c[1].visits) i.note = c.length + " cameras";
-    });
-    if (d.unsure.visits) items.push({ name: "Unsure", n: d.unsure.visits, href: "#/diary/unsure", note: "Not counted in the total", plain: true });
-    var html = '<p class="dtotal"><b>' + many(d.visits, "visit") + "</b> by " + (d.animals.length === 1 ? "one kind of animal" : d.animals.length + " kinds of animal") + "</p>" +
-      (d.untagged ? '<p class="muted">' + many(d.untagged, "clip") + (d.untagged === 1 ? " has" : " have") + " no tags yet, so the diary leaves " + (d.untagged === 1 ? "it" : "them") + " out.</p>" : "");
-    if (!items.length) return html.replace(/^.*?<\/p>/, "") + '<div class="card empty gap"><h2>No animals seen</h2><p>None of the ' + many(d.clips, "clip") + " in this period has an animal in its tags.</p></div>";
-    html += section("Visits by animal", bars(items) + '<p class="muted">Choose an animal to see its visits.</p>');
-    if (!d.visits) return html;
-    return html + '<div class="dtwo">' + section("When each animal comes", hourStrips(d.animals)) + section("Where they were seen", bars(d.cameras.map(function (c) {
+    if (!d.clips) return '<div class="start"><h2>No clips in this period</h2><p>Choose a longer one.</p></div>';
+    var html = d.untagged ? '<p class="muted">' + many(d.untagged, "clip") + (d.untagged === 1 ? " has" : " have") + " no tags yet, so the diary leaves " + (d.untagged === 1 ? "it" : "them") + " out.</p>" : "";
+    if (!d.animals.length && !d.unsure.visits) return html + '<div class="start"><h2>No animals seen</h2><p>None of the ' + many(d.clips, "clip") + " in this period has an animal in its tags.</p></div>" + about(d);
+    html = '<p class="dtotal"><b>' + many(d.visits, "visit") + "</b> by " + (d.animals.length === 1 ? "one kind of animal" : d.animals.length + " kinds of animal") + "</p>" + html +
+      '<section class="ans">' + animalList(d) + "</section>";
+    if (!d.visits) return html + about(d);
+    return html + '<div class="dtwo">' + section("Where they were seen", bars(d.cameras.map(function (c) {
       var who = d.animals.map(function (a) {
         var x = a.cameras.filter(function (y) { return y.name === c.name; })[0];
         return x ? name(a.animal) + " " + x.visits : "";
       }).filter(Boolean).join(", ");
       return { name: c.name, n: c.visits, note: who };
-    }))) + "</div>" + '<div class="dtwo">' + section("First and last visit each night", nights(d.nights), false) + section("Visits by week", trend(d.trend)) + "</div>";
+    }))) + section("Visits by week", trend(d.trend)) + "</div>" +
+      '<div class="dtwo">' + section("First and last visit each night", nights(d.nights)) + about(d) + "</div>";
   }
   function detail(d) {
-    var unsure = d.animal === "unsure";
-    var html = '<a class="linkb" href="#/diary">' + icon("back") + "All animals</a>" +
-      '<p class="dtotal"><b>' + esc(name(d.animal)) + "</b> " + many(d.visits, "visit") + "</p>" +
-      (unsure ? '<p class="muted">The tags on these clips disagree, only say "animal" or "rodent", or name one that doesn\'t live here. Open one and correct its tags to move it to the right animal.</p>' : "");
-    if (!d.visits) return html + '<div class="card empty gap"><p style="margin:0">No visits in this period.</p></div>';
+    var unsure = d.animal === "unsure", me = d.animals.filter(function (a) { return a.animal === d.animal; })[0];
+    var days = period.id === "7" || period.id === "30" ? " in " + period.id + " days" : "";
+    var html = '<a class="linkb dback" href="#/diary">' + icon("back") + "All animals</a>" +
+      '<div class="anhd' + (me ? "" : " bare") + '">' + (me ? V.clipPicture(me.latest.clip) : "") + "<div><h2>" + esc(name(d.animal)) + "</h2><p><b>" + many(d.visits, "visit") + "</b>" + days + "</p>" +
+      (me ? '<p class="muted">Last seen ' + esc(V.recent(me.latest.time)) + ", at " + esc(me.latest.camera) + "</p>" : "") + "</div></div>" +
+      (unsure ? '<p class="muted gap">The tags on these clips disagree, only say "animal" or "rodent", or name one that doesn\'t live here. Open one and correct its tags to move it to the right animal.</p>' : "");
+    if (!d.visits) return html + '<p class="muted gap">No visits in this period.</p>' + about(d);
     if (!unsure) {
-      html += '<div class="dtwo">' + section("Hours", hoursChart(d.hours)) + section("Cameras", bars(d.cameras.map(function (c) { return { name: c.name, n: c.visits }; }))) + "</div>" +
-        '<div class="dtwo">' + section("First and last visit each night", nights(d.nights, true), false) + section("Visits by week", trend(d.trend)) + "</div>";
+      html += '<div class="dtwo">' + section("Where they were seen", bars(d.cameras.map(function (c) { return { name: c.name, n: c.visits, note: "Last there " + V.recent(c.last) }; }))) +
+        section("When they come", hoursChart(d.hours)) + "</div>";
     }
-    return html + section("Every visit", visitList(d), false);
+    return html + section("Every visit", visitList(d)) + (unsure ? about(d) :
+      '<div class="dtwo">' + section("First and last visit each night", nights(d.nights, true)) + section("Visits by week", trend(d.trend)) + "</div>" + about(d));
   }
 
   V.diary = async function (root, animal) {
@@ -194,13 +194,13 @@
     root.innerHTML = '<div class="head"><h1>Library</h1></div>' + V.librarySwitch("diary") +
       '<h2 class="sr">Wildlife diary</h2><div class="seg diaryseg" role="group" aria-label="Period">' + PERIODS.map(function (p) {
         return '<button data-period="' + p[0] + '" aria-pressed="' + (p[0] === period.id) + '">' + p[1] + "</button>";
-      }).join("") + '</div><div class="card panel" id="dRange" hidden>' + D.fields("dDate") + "</div>" +
+      }).join("") + '</div><div class="panel" id="dRange" hidden>' + D.fields("dDate") + "</div>" +
       '<p class="muted dperiod" id="dPeriod" role="status">Counting visits…</p><div id="dBody"></div>';
     var $ = function (s) { return root.querySelector(s); };
     var data = null, turn = 0, drawDates = null;
 
     function paint() {
-      $("#dBody").innerHTML = (animal ? detail(data) : overview(data)) + about(data);
+      $("#dBody").innerHTML = animal ? detail(data) : overview(data);
     }
     async function load() {
       var my = ++turn;
@@ -242,7 +242,7 @@
         save();
         reload();
       } else if (more) {
-        var what = more.getAttribute("data-more"), box = what === "nights" ? ".dnights > .row" : ".dvisit", n = root.querySelectorAll(box).length;
+        var what = more.getAttribute("data-more"), box = what === "nights" ? ".dnights > .line" : ".dvisit", n = root.querySelectorAll(box).length;
         shown[what] += what === "nights" ? 14 : MORE;
         paint();
         var next = root.querySelectorAll(box)[n];
@@ -261,7 +261,7 @@
       if (!t) return;
       root.querySelectorAll("[data-tip].on").forEach(function (x) { x.classList.remove("on"); });
       t.classList.add("on");
-      t.closest(".box").querySelector(".dread").textContent = t.getAttribute("data-tip");
+      t.closest("section").querySelector(".dread").textContent = t.getAttribute("data-tip");
     }
     root.addEventListener("pointerover", read);
     await load();

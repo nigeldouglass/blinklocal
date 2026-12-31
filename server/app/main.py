@@ -39,10 +39,12 @@ restore_apply.run(DATA_DIR)
 
 from .account import auth as account_auth  # noqa: E402
 from .account import register_account
-from .ai import router as ai_router, set_clip_store as ai_set_clip_store
+from .ai import router as ai_router, service as ai_service
+from .ai import set_clip_store as ai_set_clip_store
 from .arming import register as register_arming
 from .blink_client import session
 from .clips import register_clips
+from .clips import services as clip_services
 from .config import TOKEN_FILE
 from .health import register_health, register_listener
 from .highlights import register as register_highlights
@@ -232,6 +234,8 @@ async def status(request: Request):
             out["total"] = store.summary()["clips"]
         except Exception:  # noqa: BLE001 - a status poll must not 500
             out["total"] = None
+    out["last_synced"] = clip_services.last_synced()
+    out["ai_ready"] = ai_service.is_set_up()
     return out
 
 
@@ -280,7 +284,7 @@ async def logout(request: Request):
     shows logged out and login starts again from credentials."""
     _require_admin_session(request)
     session.blink = None
-    session._pending = None
+    session._pending = session._typed = None
     session.credentials_rejected = False
     session.rate_limited = False
     session.state = "logged_out"

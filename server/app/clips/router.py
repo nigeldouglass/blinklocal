@@ -7,7 +7,7 @@ FastAPI import is deferred to create_router() so this module (and the
 service functions behind it) can be unit-tested where FastAPI is not
 installed.
 
-Route order matters: /queue and /refresh are registered before
+Route order matters: /queue, /refresh and /sync are registered before
 /{clip_id} so they are not swallowed as an id.
 """
 
@@ -53,6 +53,18 @@ def create_router():
     def refresh(request: Request):
         try:
             return services.refresh(store_of(request), blink_of(request))
+        except services.ClipServiceError as exc:
+            return _error(exc)
+
+    @router.post("/sync")
+    async def sync(request: Request):
+        """The Sync now button: look for new clips on the USB drive."""
+        live = getattr(request.app.state, "liveview", None)
+        if live is not None and live.has_session():
+            return _error(services.ClipServiceError(
+                409, "A camera is being watched live. Try again when it ends."))
+        try:
+            return await services.sync(store_of(request), blink_of(request))
         except services.ClipServiceError as exc:
             return _error(exc)
 

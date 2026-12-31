@@ -14,6 +14,7 @@ import unittest
 from blinkpy.helpers.util import CaseInsensitiveDict
 
 from app.clips import index as idx
+from app.clips import services
 from app.clips.store import ClipStore
 
 
@@ -91,8 +92,8 @@ class TestRefreshManifest(unittest.TestCase):
 
 
 class _Clip:
-    def __init__(self, cid, camera="House", at="2026-12-30T22:25:05+00:00"):
-        self.id, self.name, self.size_bytes = cid, camera, 1000
+    def __init__(self, cid, camera="House", at="2026-12-30T22:25:05+00:00", size=None):
+        self.id, self.name, self.size_bytes = cid, camera, size or 1000 + cid
         self.created_at = datetime.datetime.fromisoformat(at)
 
 
@@ -180,6 +181,71 @@ class TestClipsGoneFromTheDrive(unittest.TestCase):
         self.assertTrue(self.store.get("1")["share_cached"])
         self.assertEqual(self.store.get("1")["source"], "x")
 
+    def relist(self, *pairs):
+        """The same clips, listed under new ids."""
+        self.drive.on_drive = [_Clip(new, size=1000 + old) for old, new in pairs]
+
+    def save(self, cid):
+        with open(self.store.clip_path(cid), "wb") as f:
+            f.write(b"x")
+        self.store.update(cid, state="done", cached=True)
+
+    def ids(self):
+        return sorted(r["id"] for r in self.store.all_clips())
+
+    def test_a_new_id_is_the_same_clip(self):
+        self.save("1")
+        self.store.mark(["1"], "favourite", {"by": "Sam"})
+        for new in (11, 21, 31):                    # again and again
+            self.relist((1, new), (2, 2))
+            asyncio.run(idx.check_new_clips(self.blink, self.store))
+            self.assertEqual(self.ids(), ["1", "2"])
+            self.assertEqual(idx.item_for(self.store.get("1")).id, new)
+        self.refresh()
+        self.refresh()
+        self.assertEqual(self.ids(), ["1", "2"])
+        rec = self.store.get("1")
+        self.assertEqual((rec["drive_id"], rec["in_manifest"], rec["cached"], rec["state"]),
+                         ("31", True, True, "done"))
+        self.assertEqual(rec["favourite"], {"by": "Sam"})
+        self.relist((1, 1), (2, 2))                 # and back
+        self.refresh()
+        self.assertNotIn("drive_id", self.store.get("1"))
+
+    def test_a_deleted_clip_stays_deleted(self):
+        self.save("1")
+        self.relist((2, 2))
+        self.refresh()
+        self.refresh()
+        self.assertIsNone(self.store.remove("1", lambda rec: None))
+        self.store = ClipStore(self.store.clips_dir, self.store.index_file)   # a restart
+        self.relist((1, 11), (2, 2), (3, 3))
+        asyncio.run(idx.check_new_clips(self.blink, self.store))
+        self.refresh()
+        self.assertEqual(self.ids(), ["2", "3"])
+
+    def test_a_failed_copy_is_tried_again_under_the_new_id(self):
+        self.store.update("1", state="failed", error="prepare_download failed")
+        self.refresh()
+        self.assertEqual(self.store.get("1")["state"], "failed")
+        self.relist((1, 11), (2, 2))
+        self.refresh()
+        rec = self.store.get("1")
+        self.assertEqual((rec["state"], rec["error"]), ("indexed", None))
+
+    def test_empty_repeats_go_and_nothing_else_does(self):
+        self.save("1")
+        clips = self.store._data["clips"]
+        old = dict(clips["1"], in_manifest=False, cached=False, state="failed")
+        for cid, more in (("7", {}), ("8", {"favourite": {"by": "Sam"}}),
+                          ("9", {"state": "queued"}), ("10", {"size": 5, "drive_size": 5})):
+            clips[cid] = dict(old, id=cid, **more)
+        clips["6"] = dict(old, id="6")
+        with open(self.store.clip_path("6"), "wb") as f:
+            f.write(b"x")
+        self.refresh()
+        self.assertEqual(self.ids(), ["1", "10", "2", "6", "8", "9"])
+
     def test_quick_check_adds_new_clips_and_notes_motion(self):
         self.drive.on_drive.append(_Clip(3))
         self.drive.motion = {"House ": True, "Porch": False}
@@ -192,6 +258,19 @@ class TestClipsGoneFromTheDrive(unittest.TestCase):
         self.assertEqual(idx.take_detections(), [])
         self.drive.busy = True
         self.assertFalse(asyncio.run(idx.check_new_clips(self.blink, self.store)))
+
+    def test_sync_now_counts_new_clips_and_says_when_the_drive_is_silent(self):
+        self.refresh()
+        self.drive.on_drive.append(_Clip(3))
+        got = asyncio.run(services.sync(self.store, self.blink))
+        self.assertEqual(got["new"], 1)
+        self.assertEqual(got["last_synced"], services.last_synced())
+        self.assertEqual(asyncio.run(services.sync(self.store, self.blink))["new"], 0)
+        self.drive.busy = True
+        with self.assertRaises(services.ClipServiceError) as caught:
+            asyncio.run(services.sync(self.store, self.blink))
+        self.assertEqual(caught.exception.message, "The USB drive didn't answer")
+        self.assertGreaterEqual(services.last_synced(), got["last_synced"])   # still known
 
 
 if __name__ == "__main__":

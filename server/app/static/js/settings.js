@@ -15,6 +15,7 @@
 
   Object.assign(V.PATHS, {
     person: '<circle cx="12" cy="8.500" r="3.500"/><path d="M5 20c.6-4 3.300-6 7-6s6.400 2 7 6"/>',
+    people: '<circle cx="9" cy="8.500" r="3.200"/><path d="M3 19.500c.5-3.600 2.900-5.500 6-5.500s5.500 1.900 6 5.500M15.500 5.600a3.200 3.200 0 0 1 0 5.800M17.500 14.300c2 .7 3.200 2.500 3.500 5.200"/>',
     link: '<path d="M10 14l4-4M8.500 11L6 13.500a3.200 3.200 0 0 0 4.500 4.500L13 15.500M15.500 13L18 10.500A3.200 3.200 0 0 0 13.500 6L11 8.500"/>',
     look: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
     bell: '<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4"/>',
@@ -133,7 +134,7 @@
   }
 
   async function blink(body) {
-    async function draw(message, bad) {
+    async function draw(message) {
       var s;
       try { s = await API.accountStatus(); }
       catch (e) {
@@ -142,45 +143,25 @@
           e.status === 403 ? "Sign in as an admin, with “Ask everyone to sign in” turned on." : esc(e.message));
         return;
       }
-      var needs = s.state === "needs_otp" || s.otp_required;
-      /* A pending sign-in lives in the server's memory, so a restart
-       * leaves a code request that no code can complete. */
-      var pending = s.pending_otp !== false;
-      var state = s.available === false ? ["off", "No session"] : s.state === "logged_in" ? ["", "Connected"]
-        : needs ? (pending ? ["w", "Code needed"] : ["b", "Code expired"])
-        : s.state === "error" ? ["b", "Sign-in problem"] : ["w", "Signed out"];
-      var text = message || "";
-      if (!text && s.credentials_rejected) { text = "Blink refused the email or password. They are kept in the server's settings file. Correct them there, then restart the server."; bad = true; }
-      if (!text && needs && pending) text = "Blink has emailed a code to the Blink account. Check the spam folder too.";
-      if (!text && needs && !pending) { text = "The server restarted, so that code no longer works. Ask for a new one."; bad = true; }
-      if (!text && s.state !== "logged_in" && s.error) { text = s.error; bad = true; }
-      var wait = s.relogin_available_in_s > 0 && !(needs && pending) ? Math.ceil(s.relogin_available_in_s / 60) : 0;
+      var step = s.available === false ? "" : window.BlinkSignIn.step(s);
+      var state = s.available === false ? ["off", "No session"] : { "": ["", "Connected"], code: ["w", "Code needed"], details: ["w", "Signed out"],
+        again: s.state === "error" || s.state === "needs_otp" ? ["b", "Sign-in problem"] : ["w", "Signed out"] }[step];
       body.innerHTML = card(row(esc(s.email || "Blink account"), "This server signs in to Blink with this account.",
-          '<span><i class="dot ' + state[0] + '"></i> ' + state[1] + "</span>") +
-        (needs && pending ? row("Code from Blink", "", '<input class="fld num" style="width:130px" id="otp" aria-label="Code from Blink" inputmode="numeric" autocomplete="one-time-code">') : "")) +
-        (text ? '<p class="gap' + (bad ? " bad" : "") + '" role="status">' + esc(text) + "</p>" : "") +
-        acts((needs && pending ? '<button class="btn pri" id="otpGo">Send code</button>' : "") +
-          '<button class="btn" id="again"' + (wait ? " disabled" : "") + ">" +
-          (wait ? "Sign in again in " + wait + " min" : needs && pending ? "Ask for a new code" : "Sign in again") + "</button>") +
-        '<p class="saved">Use “Sign in again” if the cameras stop updating.</p>';
+          '<span><i class="dot ' + state[0] + '"></i> ' + state[1] + "</span>")) +
+        (message ? '<p class="gap bad" role="alert">' + esc(message) + "</p>" : "") +
+        (step ? '<div id="biBox"></div>' : s.available === false ? "" : acts('<button class="btn" id="again">Sign in again</button>') +
+          '<p class="saved">Use “Sign in again” if the cameras stop updating.</p>');
+      if (step) { window.BlinkSignIn.draw(body.querySelector("#biBox"), s, function () { V.forget(); draw(); }, "h3"); return; }
       onClick(body, "again", async function (b) {
         b.textContent = "Signing in…";
-        try { await API.accountRelogin(null); }
+        var bad = "";
+        try { await API.accountRelogin(); }
         catch (e) {
           /* Reaching Blink's code step answers 401: that is success. */
-          if (!(e.status === 401 && /one-time code/i.test(e.message))) { await draw(e.message, true); return; }
+          if (!(e.status === 401 && /one-time code/i.test(e.message))) bad = e.message;
         }
-        await draw();
+        await draw(bad);
       });
-      async function sendCode() {
-        var code = body.querySelector("#otp").value.trim();
-        if (!code) { UI.toast("Type the code first", "bad"); return; }
-        try { await API.accountRelogin(code); } catch (e) { await draw(e.message, true); return; }
-        await draw();
-      }
-      onClick(body, "otpGo", sendCode);
-      var otp = body.querySelector("#otp");
-      if (otp) otp.addEventListener("keydown", function (ev) { if (ev.key === "Enter") sendCode(); });
     }
     await draw();
   }

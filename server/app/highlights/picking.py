@@ -1,7 +1,8 @@
 """Which clips go into a highlights video.
 
 A day runs from midnight to midnight and a night from noon to noon, as
-in the wildlife diary, both on the server's clock (UK time).
+in the diary, both on the server's clock. Both take the best clips of any
+kind; at night animals come first.
 
 The AI's confidence number is not kept with a clip: tags it was unsure
 of were dropped when the clip was tagged. What is kept is its sentence
@@ -17,6 +18,9 @@ from ..clips import services
 from ..diary import counting
 
 DAY, NIGHT = "day", "night"
+# What an animal is worth beside a person (4) or a parcel (3.5). They are
+# what most people look for overnight.
+ANIMAL = {DAY: 3.0, NIGHT: 5.0}
 KINDS = (DAY, NIGHT)
 MIN_CLIPS = 3
 MAX_CLIPS = 12
@@ -56,27 +60,23 @@ def _subjects(clip, kind):
     origins = clip.get("tag_origins") or {}
     out = []
     people = [t for t in tags if t in PEOPLE]
-    if kind == DAY:
-        if people:
-            out.append(("person", 4.0,
-                        any(origins.get(t) == "user" for t in people)))
-        parcels = [t for t in tags if t in PARCELS]
-        if parcels:
-            out.append(("package", 3.5,
-                        any(origins.get(t) == "user" for t in parcels)))
+    if people:
+        out.append(("person", 4.0,
+                    any(origins.get(t) == "user" for t in people)))
+    parcels = [t for t in tags if t in PARCELS]
+    if parcels:
+        out.append(("package", 3.5,
+                    any(origins.get(t) == "user" for t in parcels)))
     animals, maybe = counting.identify(clip)
     mine = [a for a in animals if origins.get(a) == "user"]
-    if kind == NIGHT and people and not mine:
-        return []                       # someone out with a torch
     for animal in animals:
         if animal == counting.UNSURE:
-            out.append((maybe[0], 1.5, False))
+            out.append((maybe[0], ANIMAL[kind] / 2, False))
         else:
-            out.append((animal, 3.0, animal in mine))
-    if kind == DAY:
-        known = set(PEOPLE + PARCELS + counting.ANIMALS + counting.GENERIC)
-        out += [(t, 3.0, True) for t in tags
-                if t not in known and origins.get(t) == "user"]
+            out.append((animal, ANIMAL[kind], animal in mine))
+    known = set(PEOPLE + PARCELS + counting.ANIMALS + counting.GENERIC)
+    out += [(t, 3.0, True) for t in tags
+            if t not in known and origins.get(t) == "user"]
     return out
 
 
@@ -98,7 +98,7 @@ def worth(clip, kind):
                 value *= 0.4
         if value > best:
             best, subject = value, word
-    if clip.get("favourite") and (best or (kind == DAY and not empty)):
+    if clip.get("favourite") and (best or not empty):
         # A star counts without tags too, unless the AI's sentence says
         # there is nothing to see.
         best += 6.0

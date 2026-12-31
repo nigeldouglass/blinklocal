@@ -44,9 +44,10 @@ def _login_record_file() -> str:
     return os.path.join(config.DATA_DIR, "blink_login.json")
 
 
-def _fingerprint() -> str:
-    """Identifies the .env credentials; a change clears the pause."""
-    raw = config.BLINK_EMAIL + "\n" + config.BLINK_PASSWORD
+def _fingerprint(details: tuple[str, str] | None = None) -> str:
+    """Identifies the sign-in details, those in .env unless others are
+    given; a change clears the pause."""
+    raw = "\n".join(details or (config.BLINK_EMAIL, config.BLINK_PASSWORD))
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -97,6 +98,23 @@ class BlinkSession:
         self.rate_limited = False
         # The last sign-in never got as far as Blink: no internet, say.
         self.unreachable = False
+        # An email and password typed into the app. In memory only, and only
+        # until Blink has answered; never written down or logged.
+        self._typed: tuple[str, str] | None = None
+
+    @property
+    def has_saved_details(self) -> bool:
+        """True when .env holds an email and password to sign in with."""
+        return bool(config.BLINK_EMAIL and config.BLINK_PASSWORD)
+
+    @property
+    def email(self) -> str:
+        """The account's email address, as far as it is known."""
+        if self._typed:
+            return self._typed[0]
+        auth = getattr(self.blink, "auth", None)
+        data = getattr(auth, "data", None) or {}
+        return data.get("username") or config.BLINK_EMAIL
 
     # -- failure record: keeps restarts from renewing Blink's cooldown --
 
@@ -104,7 +122,7 @@ class BlinkSession:
         try:
             with open(_login_record_file(), "w", encoding="utf-8") as fh:
                 json.dump(
-                    {"ts": time.time(), "fp": _fingerprint(),
+                    {"ts": time.time(), "fp": _fingerprint(self._typed),
                      "rejected": rejected, "rate_limited": rate_limited,
                      "outcome": "failed"},
                     fh,
@@ -122,7 +140,7 @@ class BlinkSession:
         try:
             with open(_login_record_file(), "w", encoding="utf-8") as fh:
                 json.dump(
-                    {"ts": time.time(), "fp": _fingerprint(),
+                    {"ts": time.time(), "fp": _fingerprint(self._typed),
                      "outcome": "pending"},
                     fh,
                 )
@@ -181,9 +199,10 @@ class BlinkSession:
         """True while a sign-in is waiting for a one-time code."""
         return self.state == "needs_otp" and self._pending is not None
 
-    def cooldown_remaining(self) -> int:
-        """Seconds left of the persisted sign-in pause for the current
-        credentials, or 0. Gates manual re-login attempts too."""
+    def cooldown_remaining(self, details: tuple[str, str] | None = None) -> int:
+        """Seconds left of the persisted sign-in pause for these details
+        (those in .env unless others are given), or 0. Gates manual
+        re-login attempts too."""
         try:
             with open(_login_record_file(), encoding="utf-8") as fh:
                 rec = json.load(fh)
@@ -191,7 +210,9 @@ class BlinkSession:
             return 0
         if not rec.get("rejected") and not rec.get("rate_limited"):
             return 0
-        if rec.get("fp") != _fingerprint():
+        # Blink's limit on attempts is not lifted by typing something else.
+        if rec.get("fp") != _fingerprint(details) and not (
+                details and rec.get("rate_limited")):
             return 0
         return max(0, int(COOLDOWN_SECONDS - (time.time() - float(rec.get("ts") or 0))) + 1)
 
@@ -212,6 +233,7 @@ class BlinkSession:
             )
             return False
         self._pending = None
+        self._typed = None
         ok = await pending.start()
         if not ok:
             self.blink = None
@@ -234,7 +256,9 @@ class BlinkSession:
         log.info("logged in, %d camera(s)", len(pending.cameras))
         return True
 
-    async def login(self, otp: str | None = None, startup: bool = False) -> bool:
+    async def login(self, otp: str | None = None, startup: bool = False,
+                    details: tuple[str, str] | None = None,
+                    new_code: bool = False) -> bool:
         """Log in to Blink. True when the session is usable.
 
         All blinkpy work runs on the one background loop (blinkloop):
@@ -251,8 +275,19 @@ class BlinkSession:
         Uses the cached token file when present. On a first login Blink
         may email a one-time code; pass it as otp. Without it the state
         becomes needs_otp and POST /api/login can complete the login.
+
+        details is an email and password typed into the app, used instead
+        of those in .env. new_code gives up on the code Blink sent and
+        starts again, so that it sends another.
         """
-        return await blinkloop.run_async(self._login_impl(otp, startup))
+        if details or new_code:
+            self._pending = None
+            self._typed = details or self._typed
+        try:
+            return await blinkloop.run_async(self._login_impl(otp, startup))
+        finally:
+            if self.state != "needs_otp":
+                self._typed = None
 
     async def _login_impl(self, otp: str | None = None, startup: bool = False) -> bool:
         otp = otp or os.environ.get("BLINK_OTP") or None
@@ -291,7 +326,13 @@ class BlinkSession:
         if blink is None:
             self._pending = None
             blink = Blink()
-            if os.path.exists(config.TOKEN_FILE):
+            typed = self._typed
+            if typed:
+                self.credentials_rejected = self.rate_limited = False
+                blink.auth = Auth(
+                    login_data={"username": typed[0], "password": typed[1]},
+                    no_prompt=True, save_password=False)
+            elif os.path.exists(config.TOKEN_FILE):
                 login_data = await util.json_load(config.TOKEN_FILE)
                 if login_data:
                     # The password is not kept in the token file. blinkpy
@@ -314,10 +355,7 @@ class BlinkSession:
                 )
             else:
                 self.state = "error"
-                self.error = (
-                    "No cached tokens and BLINK_EMAIL/BLINK_PASSWORD are "
-                    "not set."
-                )
+                self.error = "This server has not been signed in to Blink yet."
                 return False
 
         catcher = _StatusCatcher()
@@ -342,7 +380,8 @@ class BlinkSession:
             log.warning("Blink can't be reached: %s", exc)
             self.state, self.blink, self.unreachable = "error", None, True
             self.error = ("Blink can't be reached. Check this server's internet "
-                          "connection. The app tries again every minute.")
+                          "connection" + (", then try again." if self._typed else
+                                          ". The app tries again every minute."))
             session = getattr(blink.auth, "session", None)
             if session is not None:
                 await session.close()
@@ -365,6 +404,9 @@ class BlinkSession:
             elif catcher.status_code in (401, 403):
                 self.credentials_rejected = True
                 self.error = (
+                    "Blink refused the email or password. Check them and "
+                    "try again."
+                ) if self._typed else (
                     "Blink refused the sign-in: invalid email or "
                     "password. Check the Blink app account (More > "
                     "Settings) and update BLINK_EMAIL / BLINK_PASSWORD "

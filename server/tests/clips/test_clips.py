@@ -31,8 +31,9 @@ class FakeItem:
         # Default to now so tests that rely on "today" (day=today
         # filters, date search) pass on any date. Tests that need a
         # known timestamp pass created= explicitly.
+        # The seconds follow the id, as no two real clips share a time.
         self.created_at = created or datetime.datetime.now().replace(
-            microsecond=0
+            second=int(clip_id) % 60, microsecond=0
         )
         self.size = size_kib
         self.size_bytes = size_kib * 1024
@@ -596,7 +597,7 @@ class TagTests(unittest.TestCase):
         self.assertEqual(len(res["clips"]), 3)
         self.assertEqual(len(calls), 1)
         # and the rows still carry their tags
-        self.assertEqual(res["clips"][0]["tags"], ["person", "vehicle"])
+        self.assertEqual(res["clips"][-1]["tags"], ["person", "vehicle"])
 
 
 if __name__ == "__main__":

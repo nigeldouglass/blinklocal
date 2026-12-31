@@ -34,7 +34,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import auth, blink_status, leaving, sessions, settings_store, store
 
@@ -74,6 +74,10 @@ class PasswordChange(BaseModel):
 
 class ReloginBody(BaseModel):
     otp: str | None = None
+    # From the sign-in form on Home, when .env has none. Not saved.
+    email: str | None = Field(default=None, max_length=254)
+    password: str | None = Field(default=None, max_length=256, repr=False)
+    new_code: bool = False
 
 
 # --- sign-in --------------------------------------------------------------------
@@ -239,17 +243,25 @@ async def account_status(request: Request):
 @router.post("/api/account/relogin")
 async def account_relogin(body: ReloginBody, request: Request):
     # A fresh relogin (no OTP) drops the cached token and starts a new
-    # sign-in from the .env credentials, the same rate-limit-consuming
-    # action /api/login reserves for admins. An OTP against a pending
+    # sign-in from the .env credentials or the ones typed in, the same
+    # rate-limit-consuming action /api/login reserves for admins. An OTP against a pending
     # relogin is only a continuation of a sign-in an admin started, so
     # like /api/login it is open to any signed-in user.
-    if body.otp:
+    typed = bool(body.email or body.password)
+    if body.otp and not typed and not body.new_code:
         auth.require_user(request)
     else:
         auth.require_admin(request)
+    details = ((body.email or "").strip(), body.password or "") if typed else None
+    if details and not all(details):
+        raise HTTPException(status_code=400, detail="Type both the email and the password.")
     session = getattr(request.app.state, "session", None)
     try:
-        result = await blink_status.relogin(session, otp=body.otp)
+        result = await blink_status.relogin(
+            session, otp=None if typed or body.new_code else body.otp,
+            details=details, new_code=body.new_code)
+    except blink_status.DetailsNeeded as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     status = result["status"]

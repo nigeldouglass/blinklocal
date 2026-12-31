@@ -22,7 +22,7 @@ USER = {"id": "u2", "name": "", "email": "sam@example.test", "role": "user"}
 
 def listed(*ids):
     return [{"id": i, "camera": "Garden", "size": 10,
-             "timestamp": f"2026-12-30T10:{int(i) % 60:02d}:00+00:00"} for i in ids]
+             "timestamp": f"2026-12-30T10:{int(i) % 60:02d}:{int(i) // 60:02d}+00:00"} for i in ids]
 
 
 class Base(unittest.TestCase):
@@ -250,14 +250,15 @@ class WorkInHandTests(Base):
         self.delete("1")
         return ids
 
-    def test_late_ai_answer_is_dropped_until_the_clip_returns(self):
+    def test_late_ai_answer_is_dropped_and_the_clip_stays_deleted(self):
         ids = self.delete_one()
         with self.assertRaises(ai.TaggingError):
             ai._save_record({"clip_id": "1", "tags": ["fox"]})
         self.assertFalse(os.path.exists(ai._record_path("1")))
-        self.refresh(*ids)
-        ai._save_record({"clip_id": "1", "tags": ["fox"]})
-        self.assertTrue(os.path.exists(ai._record_path("1")))
+        self.refresh(*ids)                      # Blink lists it again
+        self.assertIsNone(self.store.get("1"))
+        with self.assertRaises(ai.TaggingError):
+            ai._save_record({"clip_id": "1", "tags": ["fox"]})
 
     def test_backfill_skips_it(self):
         ids = self.library(20)

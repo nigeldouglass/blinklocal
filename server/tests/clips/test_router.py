@@ -136,6 +136,13 @@ class RouterTests(unittest.TestCase):
         r = self.client.post("/api/clips/refresh")
         self.assertEqual(r.status_code, 409)
 
+    def test_sync_needs_blink_and_leaves_a_live_view_alone(self):
+        self.assertEqual(self.client.post("/api/clips/sync").status_code, 409)
+        self.client.app.state.liveview = mock.Mock(has_session=lambda: True)
+        got = self.client.post("/api/clips/sync")
+        self.assertEqual(got.status_code, 409)
+        self.assertIn("watched live", got.json()["error"])
+
     def test_tags_endpoint(self):
         # /tags must not be swallowed by /{clip_id}
         with tempfile.TemporaryDirectory() as meta:

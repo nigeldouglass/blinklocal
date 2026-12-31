@@ -25,8 +25,17 @@ from . import settings_store
 
 log = logging.getLogger("account.blink_status")
 
+# Asking for another code sends the owner a message each time.
+NEW_CODE_WAIT_S = 30
+
+
+class DetailsNeeded(ValueError):
+    """There is no email and password to sign in to Blink with."""
+
+
 # Last re-login attempt (module-level: one Blink session per process).
 _last_attempt_at: float | None = None
+_code_asked_at: float | None = None
 
 
 def mask_email(email: str | None, mask: bool = True) -> str | None:
@@ -82,6 +91,8 @@ def status(session: Any | None) -> dict[str, Any]:
         # BLINK_EMAIL / BLINK_PASSWORD and restart.
         "credentials_rejected": credentials_rejected,
         "relogin_available_in_s": relogin_in,
+        # Nothing in .env, so somebody has to type the email and password.
+        "details_needed": getattr(session, "has_saved_details", True) is False,
     }
 
 
@@ -101,14 +112,31 @@ def _relogin_wait(session: Any | None = None) -> int:
     return max(0, int(backoff - (time.time() - _last_attempt_at)) + 1)
 
 
-async def relogin(session: Any | None, otp: str | None = None) -> dict[str, Any]:
+def _forget_tokens(session: Any) -> None:
+    token_path = getattr(session, "token_path", None) or os.path.join(
+        os.environ.get("DATA_DIR", "/data"), "blink_tokens.json"
+    )
+    try:
+        if os.path.exists(token_path):
+            os.remove(token_path)
+            log.info("removed the cached Blink tokens before re-login")
+    except OSError as exc:
+        log.warning("token cache not removed: %s", exc)
+
+
+async def relogin(session: Any | None, otp: str | None = None,
+                  details: tuple[str, str] | None = None,
+                  new_code: bool = False) -> dict[str, Any]:
     """Drop the cached tokens and log in to Blink again.
+
+    details is an email and password typed into the app; without them the
+    ones in .env are used. new_code asks Blink to send another code.
 
     Returns a dict with "ok" plus the fresh status. Raises ValueError
     when the backoff has not passed yet. Never raises for a Blink
     failure: the reason comes back in the status.
     """
-    global _last_attempt_at
+    global _last_attempt_at, _code_asked_at
     if session is None:
         raise ValueError("No Blink session.")
     # A one-time code against a pending sign-in is a continuation, not
@@ -119,7 +147,24 @@ async def relogin(session: Any | None, otp: str | None = None) -> dict[str, Any]
     if not isinstance(pending, bool):
         pending = getattr(session, "state", None) == "needs_otp" and getattr(session, "_pending", None) is not None
     is_otp_continuation = bool(otp) and pending
-    if not is_otp_continuation:
+    new_code = new_code and pending
+    if not otp and not details and not new_code and \
+            getattr(session, "has_saved_details", True) is False:
+        raise DetailsNeeded("Type the email and password from the Blink app.")
+    if new_code:
+        wait = NEW_CODE_WAIT_S - (time.time() - (_code_asked_at or 0))
+        if wait > 0:
+            raise ValueError("Blink has only just sent a code. "
+                             f"Ask again in {int(wait) + 1} seconds.")
+    elif details:
+        # Different details may be tried at once. The same ones, or any
+        # while Blink is limiting attempts, have to wait.
+        wait = session.cooldown_remaining(details)
+        if wait:
+            raise ValueError("Blink is not taking this sign-in at the moment. "
+                             f"Try again in {-(-wait // 60)} min.")
+        _forget_tokens(session)
+    elif not is_otp_continuation:
         wait = _relogin_wait(session)
         if wait:
             raise ValueError(f"Re-login was tried recently. Try again in {wait}s.")
@@ -136,18 +181,15 @@ async def relogin(session: Any | None, otp: str | None = None) -> dict[str, Any]
         # A stale or revoked token cache is the usual reason to re-login,
         # so remove it first and let login() start from the credentials.
         # Only a fresh sign-in does this; a pending flow keeps its state.
-        token_path = getattr(session, "token_path", None) or os.path.join(
-            os.environ.get("DATA_DIR", "/data"), "blink_tokens.json"
-        )
-        try:
-            if os.path.exists(token_path):
-                os.remove(token_path)
-                log.info("removed the cached Blink tokens before re-login")
-        except OSError as exc:
-            log.warning("token cache not removed: %s", exc)
+        _forget_tokens(session)
 
+    more = {}
+    if details:
+        more["details"] = details
+    if new_code:
+        more["new_code"] = True
     try:
-        await session.login(otp=otp)
+        await session.login(otp=otp, **more)
     except Exception as exc:  # noqa: BLE001 - any blinkpy failure is status, not a 500
         log.exception("re-login raised %s", exc)
         session.state = "error"
@@ -159,11 +201,13 @@ async def relogin(session: Any | None, otp: str | None = None) -> dict[str, Any]
         # pause; credential/rate-limit failures still do.
         if not is_otp_continuation and getattr(session, "state", None) != "needs_otp":
             _last_attempt_at = time.time()
+        elif not is_otp_continuation:
+            _code_asked_at = time.time()
 
     return {"ok": getattr(session, "state", "") == "logged_in", "status": status(session)}
 
 
 def note_attempt() -> None:
     """Tests: reset the backoff timer."""
-    global _last_attempt_at
-    _last_attempt_at = None
+    global _last_attempt_at, _code_asked_at
+    _last_attempt_at = _code_asked_at = None

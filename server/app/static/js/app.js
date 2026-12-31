@@ -301,6 +301,7 @@
     if (loc.route !== "clip") V.back = null;
     V.onLeave();                        /* a live picture stops; a recording saves */
     window.Settings.onLeave();          /* long jobs carry on, polling stops */
+    if (from === "settings") V.forgetAi();      /* it may have been set up there */
     lastRoute = loc.route;
     markActive(loc.route);
     var root = null;
@@ -377,7 +378,7 @@
     if (!isWide() || document.body.classList.contains("signed-out")) return;
     clearTimeout(statusRetry);
     try {
-      var s = await API.status(), cams = s.cameras || [];
+      var s = V.sawStatus(await API.status()), cams = s.cameras || [];
       var on = cams.filter(function (c) { return c.online !== false; }).length;
       var bad = s.logged_in === false;
       el.innerHTML = '<a href="#/settings/health" title="System health"><i class="dot' + (bad ? " b" : on < cams.length ? " w" : "") + '"></i>' +
@@ -392,33 +393,54 @@
 
   var BLOCKED_MIN = 5;      /* clips in two days before Home mentions it */
 
+  /* Grey shapes in place of what is still loading. */
+  function waiting() {
+    function bar(w, h) { return '<i class="sk" style="width:' + w + ";height:" + h + 'px"></i>'; }
+    var pic = '<i class="sk sp"></i>', row = '<div class="clip">' + pic + '<span class="t">' + bar("50%", 14) + bar("70%", 12) + bar("30%", 20) + "</span></div>";
+    var seen = '<section><div class="sec"><h2>Latest sightings</h2></div><div class="lead">' + pic + '<span class="lt">' + bar("40%", 18) + bar("55%", 12) + bar("85%", 14) +
+      '</span></div><div class="rows">' + row + row + (isWide() ? row : "") + "</div></section>";
+    return '<p class="sr" role="status">Loading</p><div class="homeg" aria-hidden="true">' + seen +
+      (isWide() ? '<section><div class="sec"><h2>Watch live</h2></div><div class="home-live">' + pic + pic + pic + pic + "</div></section>" : "") + "</div>";
+  }
+
   UI.home = async function (root) {
-    root.innerHTML = '<div class="head"><div><h1>Home</h1></div></div><div class="card empty" role="status">Loading…</div>';
+    function head(sync) {
+      return '<div class="head"><div><h1>Home</h1><p class="sub">' + V.longDay(new Date()) + "</p>" + (sync ? '<p class="synced">' + Sync.line() + "</p>" : "") + "</div>" + (sync ? Sync.button() : "") + "</div>";
+    }
+    root.innerHTML = head() + waiting();
     function optional(e) { if (e && (e.offline || e.status === 401)) throw e; return null; }
-    var got = await Promise.all([API.status().catch(optional), V.loadClips(true).catch(optional), V.pictureTimes(), Keep.notice(),
+    var got = await Promise.all([API.status().then(V.sawStatus).catch(optional), V.loadClips(true).catch(optional), V.pictureTimes(), Keep.notice(),
       API.systemHealthProblems().catch(optional)]);
     var status = got[0], clips = got[1], times = got[2];
     var cams = (status && status.cameras) || [], sm = (status && status.sync_module) || {};
+    var admin = !!(UI.user() && UI.user().role === "admin"), signedIn = status && status.logged_in !== false;
+
+    /* Before the first Blink sign-in there is nothing else to show. */
+    if (status && !signedIn && !cams.length && !(clips && clips.length)) {
+      root.innerHTML = head() + '<div id="homeSign">' + BlinkSignIn.ask() + "</div>";
+      if (!admin) return;
+      var account = await API.accountStatus().catch(optional);
+      if (account && root.isConnected) BlinkSignIn.draw(root.querySelector("#homeSign"), account, function () { V.forget(); render(); });
+      return;
+    }
 
     /* ---- problems first ---- */
     var problems = "";
     function problem(title, text, href, label, attrs) {
-      problems += '<div class="card note w">' + icon("warn") + "<div><b>" + esc(title) + "</b><small>" + esc(text) + "</small></div>" +
-        '<a class="btn" href="' + href + '"' + (attrs || "") + ">" + label + "</a></div>";
+      problems += '<div class="card note w">' + icon("warn") + "<div><b>" + esc(title) + "</b>" + (text ? "<small>" + esc(text) + "</small>" : "") + "</div>" +
+        (href ? '<a class="linkb" href="' + href + '"' + (attrs || "") + ">" + label + icon("fwd") + "</a>" : "") + "</div>";
     }
-    var signedIn = status && status.logged_in !== false;
     if (!status) problem("Camera status is not available", "The server did not answer.", "#/home", "Try again", " data-again");
-    else if (!signedIn) {
-      problem("Not signed in to Blink", status.state === "needs_otp" ? "Blink has emailed a code. Enter it to carry on."
-        : status.error || "The connection dropped. Sign in again.", "#/settings/blink", "Fix it");
-    }
+    else if (!signedIn && admin) {
+      problem("Not signed in to Blink", status.state === "needs_otp" ? "Blink has sent a code. Enter it to carry on."
+        : status.error || "The connection dropped. Sign in again.", "#/settings/blink", "Sign in");
+    } else if (!signedIn) problem("Not signed in to Blink", "Ask the person who set up BlinkLocal to sign in.");
     cams.filter(function (c) { return c.online === false; }).forEach(function (c) {
       problem("The " + c.name + " camera is offline", "Check it is near the sync module and has working batteries.", "#/cameras", "Cameras");
     });
     cams.forEach(function (c) {
-      if (V.battery(c).low) problem("Change the " + c.name + " batteries", V.battery(c).text + ".", "#/cameras", "Cameras");
+      if (V.battery(c).low) problem("Change the " + c.name + " batteries", "", "#/cameras", "Cameras");
     });
-    var admin = UI.user() && UI.user().role === "admin";
     if (sm.drive_ejected) problem(sm.drive_ejected === "yes" ? "The USB drive is ejected" : "Don't take the USB drive out yet",
       sm.drive_ejected === "yes" ? "Cameras can't save clips to it until it is back in use." : "Blink was asked to eject it but has not confirmed that it has.", admin ? "#/settings/usbdrive" : "#/cameras", "Details");
     if (sm.local_storage_full) problem("The USB drive is full", "New clips can't be saved. Make space with the Blink app.", "#/cameras", "Details");
@@ -438,39 +460,52 @@
 
     problems += got[3];
 
-    /* ---- four figures ---- */
-    function stat(href, label, big, small, dot, attrs) {
-      return '<a class="card stat" href="' + href + '"' + (attrs || "") + "><span>" + label + "</span><b>" +
-        (dot !== undefined ? '<i class="dot ' + dot + '"></i>' : "") + big + "</b><span>" + small + "</span></a>";
+    /* ---- cameras and storage ---- */
+    function storage() {
+      function line(label, text, dot) { return "<div><dt>" + label + "</dt><dd>" + (dot === undefined ? "" : '<i class="dot ' + dot + '"></i>') + text + "</dd></div>"; }
+      var on = cams.filter(function (c) { return c.online !== false; }).length;
+      var low = cams.filter(function (c) { return V.battery(c).low; }).length;
+      var quiet = cams.filter(function (c) { return V.battery(c).unknown; }).length;
+      var drive = (clips || []).filter(function (c) { return c.in_manifest !== false; });
+      var copied = drive.filter(function (c) { return c.cached; }).length;
+      var smOnline = sm.online !== undefined ? sm.online : signedIn;
+      return '<div class="sec"><h2>Cameras and storage</h2></div><dl class="kv">' +
+        line("Cameras", signedIn ? on + " of " + cams.length + " online" : "Not known", !signedIn ? "off" : on < cams.length ? "w" : "") +
+        line("Sync module", signedIn ? (smOnline ? "Online" : "Offline") : "Not known", !signedIn ? "off" : smOnline ? "" : "w") +
+        line("Batteries", !signedIn || quiet === cams.length ? "Not known" : (low ? low + " low" : "All OK") + ", as reported by Blink" + (quiet ? ". " + quiet + " not reported" : ""),
+          !signedIn || quiet === cams.length ? "off" : low ? "w" : "") +
+        line("On the USB drive", sm.drive_ejected === "yes" ? "The drive is ejected" : !clips ? "Not available" : !drive.length ? "No clips yet"
+          : drive.length + (drive.length === 1 ? " clip, " : " clips, ") + (copied === drive.length ? "all" : copied) + " copied to this server") + "</dl>";
     }
-    var today = (clips || []).filter(function (c) { return V.daysAgo(c.timestamp) === 0; });
-    var on = cams.filter(function (c) { return c.online !== false; }).length;
-    var low = cams.filter(function (c) { return V.battery(c).low; }).length;
-    var quiet = cams.filter(function (c) { return V.battery(c).unknown; }).length;
-    var drive = (clips || []).filter(function (c) { return c.in_manifest !== false; });
-    var copied = drive.filter(function (c) { return c.cached; }).length;
-    var smOnline = sm.online !== undefined ? sm.online : signedIn;
-    var figures = '<div class="stats">' +
-      stat("#/library", "Clips today", clips ? today.length : "–", clips ? today.filter(V.hasSubject).length + " with an animal or person" : "Not available", undefined, ' data-today') +
-      stat("#/cameras", "Cameras", signedIn ? on + " of " + cams.length + " online" : "Not known", signedIn ? "Sync module " + (smOnline ? "online" : "offline") : "Not signed in to Blink", !signedIn ? "off" : on < cams.length || !smOnline ? "w" : "") +
-      stat("#/cameras", "Batteries", !signedIn || quiet === cams.length ? "Not known" : low ? low + " low" : "All OK", !signedIn ? "Not signed in to Blink" : quiet ? quiet + " not reported" : "As reported by Blink", !signedIn || quiet === cams.length ? "off" : low ? "w" : "") +
-      stat("#/library", "On the USB drive", clips ? drive.length + (drive.length === 1 ? " clip" : " clips") : "–",
-        sm.drive_ejected === "yes" ? "The drive is ejected" : !clips ? "Not available" : !drive.length ? "None saved yet" : copied === drive.length ? "All copied to this server" : copied + " copied to this server", undefined, ' data-everything') + "</div>";
 
-    var seen = V.groupClips(clips || []).filter(function (r) { return r.some(V.hasSubject); }).slice(0, isWide() ? 5 : 4);
-    var open = {};
+    var seen = [], open = {};
     function sightings() {
-      return seen.map(function (r) { return V.clipRow(r, open[r[0].id]); }).join("") ||
-        '<div class="card empty"><p style="margin:0">' + (clips ? "No animals, people or parcels seen yet." : "Clips could not be loaded.") + "</p></div>";
+      return (seen.length ? V.clipLead(seen[0]) + '<div class="rows">' + seen.slice(1).map(function (r) { return V.clipRow(r, open[r[0].id]); }).join("") + "</div>" : "") ||
+        '<p class="muted none">' + (clips ? "No animals, people or parcels seen yet." : "Clips could not be loaded.") + "</p>";
     }
+    function draw() {
+      seen = V.groupClips(clips || []).filter(function (r) { return r.some(V.hasSubject); }).slice(0, isWide() ? 5 : 4);
+      var today = (clips || []).filter(function (c) { return V.daysAgo(c.timestamp) === 0; });
+      var live = '<div class="sec"><h2>Watch live</h2><a class="linkb" href="#/cameras">All cameras' + icon("fwd") + '</a></div><div class="home-live">' +
+        (cams.slice(0, 4).map(function (c) { return V.camTile(c, times); }).join("") || '<p class="muted">No cameras to show.</p>') + "</div>";
+      var last = '<div class="sec"><h2>Latest sightings</h2><a class="linkb" href="#/library" data-everything>All clips' + icon("fwd") + "</a></div>" +
+        (clips ? '<p class="muted cnt">' + today.length + (today.length === 1 ? " clip" : " clips") + " today" + (today.length ? ", " + today.filter(V.hasSubject).length + " with an animal or person" : "") + "</p>" : "") +
+        '<div id="seen">' + sightings() + "</div>";
+      root.innerHTML = head(signedIn) + problems + (isWide()
+        ? '<div class="homeg"><section>' + last + "</section><section>" + live + Highlights.home() + storage() + "</section></div>"
+        : "<section>" + last + "</section>" + Highlights.home() + live + storage());
+      Highlights.fillHome(root, isWide());
+    }
+    draw();
 
-    root.innerHTML = '<div class="head"><div><h1>Home</h1><p class="sub">' + V.longDay(new Date()) + "</p></div></div>" + problems + figures + Highlights.home() +
-      '<div class="homeg"><section><div class="sec"><h2>Latest sightings</h2><a class="linkb" href="#/library" data-everything>All clips ' + icon("fwd") + "</a></div>" +
-      '<div class="rows" id="seen">' + sightings() + "</div></section>" +
-      '<section><div class="sec"><h2>Watch live</h2><a class="linkb" href="#/cameras">All cameras ' + icon("fwd") + '</a></div><div class="cams home-live" style="grid-template-columns:1fr">' +
-      (cams.slice(0, isWide() ? 3 : 4).map(function (c) { return V.camTile(c, times); }).join("") || '<p class="muted">No cameras to show.</p>') + "</div></section></div>";
-
-    Highlights.fillHome(root);
+    document.addEventListener("clipschanged", function again(ev) {
+      if (!root.isConnected) { document.removeEventListener("clipschanged", again); return; }
+      if (!ev.detail.fresh) return;
+      clips = ev.detail.fresh;
+      var had = root.contains(document.activeElement) && document.activeElement.hasAttribute("data-sync");
+      draw();
+      if (had) root.querySelector("[data-sync]").focus({ preventScroll: true });
+    });
     root.addEventListener("click", function (ev) {
       var g = ev.target.closest("[data-group]"), a = ev.target.closest("a");
       if (g) {
@@ -479,8 +514,7 @@
         root.querySelector("#seen").innerHTML = sightings();
         root.querySelector('[data-group="' + CSS.escape(id) + '"]').focus({ preventScroll: true });
       } else if (a) {
-        if (a.hasAttribute("data-today")) V.saveLibFilters({ day: "today" });
-        else if (a.hasAttribute("data-everything")) V.saveLibFilters({});
+        if (a.hasAttribute("data-everything")) V.saveLibFilters({});
         else if (a.hasAttribute("data-blocked")) V.saveLibFilters({ cam: a.getAttribute("data-blocked"), tags: ["obstruction"] });
         else if (a.hasAttribute("data-again")) { ev.preventDefault(); render(); }
         /* Newer and older on the clip page follow all clips from here. */

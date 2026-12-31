@@ -104,11 +104,21 @@ def _hours(visits):
 
 
 def _cameras(visits):
-    counts = {}
+    counts, last = {}, {}
     for v in visits:
         counts[v["camera"]] = counts.get(v["camera"], 0) + 1
-    return [{"name": n, "visits": c}
+        last[v["camera"]] = max(v["last"], last.get(v["camera"], v["last"]))
+    return [{"name": n, "visits": c, "last": last[n].isoformat()}
             for n, c in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
+
+
+def _latest(visits):
+    """The newest clip among some visits, for a picture and "last seen"."""
+    if not visits:
+        return None
+    visit = max(visits, key=lambda v: v["last"])
+    return {"clip": visit["clips"][-1]["id"], "camera": visit["camera"],
+            "time": visit["last"].isoformat()}
 
 
 def _nights(visits):
@@ -192,7 +202,8 @@ def diary(clips, days=None, start=None, end=None, animal=None, now=None):
         "untagged": sum(1 for c in in_period if not c.get("tags")),
         "animals": [
             {"animal": a, "visits": len(vs), "clips": _clip_count(vs),
-             "hours": _hours(vs), "cameras": _cameras(vs)}
+             "hours": _hours(vs), "cameras": _cameras(vs),
+             "latest": _latest(vs)}
             for a, vs in sorted(by_animal.items(),
                                 key=lambda x: (-len(x[1]), x[0]))],
         "unsure": {"visits": len(unsure), "clips": _clip_count(unsure)},

@@ -260,6 +260,7 @@ class RouteTests(Case):
         shop = mock.Mock()
         shop.get.return_value = {"camera": "Porch", "timestamp": "2026-12-30T20:00:00+00:00"}
         with mock.patch.dict(_CLIP_STORE, store=shop), \
+                mock.patch.dict(os.environ, AI_MOCK="1"), \
                 mock.patch.object(service, "tag_clip", return_value={}) as tag:
             self.client().post("/api/ai/tag/9", json={})
         self.assertEqual(tag.call_args[0][0]["camera"], "Porch")

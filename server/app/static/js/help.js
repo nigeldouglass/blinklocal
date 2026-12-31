@@ -14,17 +14,18 @@
     ["Clips", [
       ["Where do clips come from?", "The app copies them from the USB drive in your Blink sync module, so you don't need a Blink subscription. It also keeps what you record in live view. The small icon on a clip's picture says which: a USB stick, or a record dot.", "saving"],
       ["How do I find a clip?", "Open the Library and type what you're after, such as a camera, a tag or a few words of the description. The filters narrow it by camera, by what was seen and by date. Choose Custom dates for a start and end date of your own."],
-      ["How does the timeline work?", "It sits above the list of clips, with a line for each camera. Drag along it to look through that time."],
+      ["How does the timeline work?", "It sits above the list of clips, with a line for each camera. Swipe it or use the arrows to go back in time, and tap it to see the clip there. To zoom, pinch it, press + or −, or hold Ctrl or Cmd and scroll with a mouse. It shows the same clips as the filters you have chosen. One day shows a single day."],
+      ["How do I check for new clips now?", "Press Sync now on Home, or the round arrow in the Library. In the app on your Home Screen you can also pull the page down. The time under the title says when the app last checked."],
       ["Why are some clips grouped together?", "Clips recorded close together are shown as one Moment and play as one video, even when they come from different cameras. Sharing one lets you choose a single video or one for each camera. The clips themselves stay separate, and in Settings you can change how close they need to be, keep each camera apart or turn Moments off.", "moments"],
       ["How do I tag, share or delete several clips?", "In the Library press Select, tick the clips, then choose from the bar at the bottom. Asking the AI again and deleting are for admins."],
-      ["Does deleting a clip remove it from the sync module?", "No. The app never deletes anything from the USB drive or your Blink account. Deleting only removes this server's own copy, and only when the clip isn't on the drive. Delete the others in the Blink app."],
+      ["Does deleting a clip remove it from the sync module?", "No. The app never deletes anything from the USB drive or your Blink account. Deleting only removes this server's own copy, and only when the clip isn't on the drive. Delete the others in the Blink app. A clip you delete here stays out of the Library, even if Blink lists it again."],
       ["How do I keep a clip?", "Open it and press the star. Favourites have their own filter, and aren't cleared to make space."],
       ["Why won't sharing work?", "Phones only allow it on the secure address, which starts with https. Phone set-up explains how to trust this app's certificate. You do it once on each phone.", "phones"]
     ]],
     ["Cameras", [
-      ["How do I watch live?", "Open Cameras, choose one and press Watch live. One camera plays at a time, and Blink ends a live view after about five minutes. Press Record to keep it in the Library."],
-      ["Why is a camera's picture old?", "Taking a picture uses the camera's battery, so they update at set times. Press the update button on a picture for a new one now.", "pictures"],
-      ["How do I turn movement recording on or off?", "Arm or disarm the whole system or one camera from the Cameras page, or set times for it. Only admins can do this.", "armschedule"],
+      ["How do I watch live?", "Press a camera's picture on Home or Cameras. One camera plays at a time, and Blink ends a live view after about five minutes. Press Record to keep it in the Library."],
+      ["Why is a camera's picture old?", "Taking a picture uses the camera's battery, so they update at set times. For a new one now, press the three dots under the camera and choose Update picture.", "pictures"],
+      ["How do I turn movement recording on or off?", "Arm or disarm the whole system at the top of the Cameras page, or set times for it. For one camera, press the three dots under it. Only admins can do this.", "armschedule"],
       ["Why does a camera record nothing useful?", "Wasted recordings lists the cameras whose clips often show nothing, with ideas for what to change.", "wasted"]
     ]],
     ["Alerts", [
@@ -48,7 +49,7 @@
     ]],
     ["Accounts and the server", [
       ["How do I add someone?", "In Family accounts, press Add someone. Family can watch, tag and share. Admins can also change settings and delete.", "people", true],
-      ["The app isn't signed in to Blink", "Open Blink account and sign in again. Blink may send a one-time code to type in.", "blink", true],
+      ["The app isn't signed in to Blink", "Open Blink account and sign in again. It may ask for the email and password from the Blink app, and Blink may send a one-time code to type in.", "blink", true],
       ["Something isn't working", "System health shows the cameras, drive, server, AI and alerts, and says what to do about each problem.", "health"],
       ["The browser says the page isn't private", "Each server makes its own certificate the first time it starts, so a browser doesn't know it until you trust it. Phone set-up has the steps for a phone. Only trust a certificate from your own server.", "phones"],
       ["The server's address has changed", "Put the new one on the SERVER_IP line of the .env file and run docker compose up -d. The app updates its certificate, and phones don't have to trust it again. They do need the new address.", null, true],

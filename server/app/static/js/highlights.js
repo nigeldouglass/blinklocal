@@ -1,7 +1,7 @@
 /* ============================================================
  * highlights.js - the day's best clips as one short video, and the
- * night's wildlife as another: the list, one video, the way in from
- * Home, and the admin's settings.
+ * night's as another: the list, one video, the way in from Home, and
+ * the admin's settings.
  * ============================================================ */
 (function () {
   "use strict";
@@ -18,8 +18,8 @@
     var n = V.daysAgo(noon(date));
     return n === 0 ? "Today" : n === 1 ? "Yesterday" : V.longDay(new Date(noon(date)));
   }
-  var KIND = { day: "The day", night: "Night wildlife" };
-  function which(x) { return dayName(x.date) + (x.kind === "night" ? ", night wildlife" : ""); }
+  var KIND = { day: "The day", night: "Overnight" };
+  function which(x) { return dayName(x.date) + (x.kind === "night" ? ", overnight" : ""); }
   function picture(v) {
     return '<span class="th ph"><img src="' + esc(API.highlightsPictureUrl(v)) + '" alt="" loading="lazy" onerror="window.__thumbFail(this)"><em>' + mmss(v.seconds) + "</em></span>";
   }
@@ -55,26 +55,29 @@
     var head = '<div class="head"><h1>Library</h1></div>' + V.librarySwitch("highlights");
     root.innerHTML = head + '<div class="card empty" role="status">Loading…</div>';
     var got = await API.highlights();
-    root.innerHTML = head + '<p class="muted">A few seconds from each of the day\'s best clips, as one short video. Night wildlife runs from noon to noon.</p><div id="hlJob"></div><div id="hlDays"></div>';
+    root.innerHTML = head + '<p class="muted">A few seconds from each of the day\'s best clips, as one short video. Overnight runs from noon to noon.</p><div id="hlJob"></div><div id="hlDays"></div>';
     var jobEl = root.querySelector("#hlJob"), daysEl = root.querySelector("#hlDays");
 
     function item(d) {
       var v = d.video, busy = got.job && got.job.state === "working";
       if (v) {
-        return '<a class="card clip" href="#/highlights/' + d.id + '">' + picture(v) + '<span class="t"><b>' + KIND[d.kind] + "</b><small>" + cameras(v) + "</small>" +
-          (v.early ? "<small>Made before the " + d.kind + " was over</small>" : "") + "</span></a>";
+        return '<a class="cover" href="#/highlights/' + d.id + '">' + picture(v) + "<b>" + KIND[d.kind] + "</b><small>" + cameras(v) + "</small>" +
+          (v.early ? "<small>Made before the " + d.kind + " was over</small>" : "") + "</a>";
       }
-      return '<div class="card row hlrow"><div><b>' + KIND[d.kind] + "</b><small>" + (d.enough ? clipsWord(d.clips) + " to choose from" +
+      return '<div class="line"><div><b>' + KIND[d.kind] + "</b><small>" + (d.enough ? clipsWord(d.clips) + " to choose from" +
         (d.now ? (d.kind === "day" ? ". Today isn't over yet" : ". The night isn't over yet") : "") : esc(d.why)) + "</small></div>" +
         (d.enough ? '<button class="btn" data-make="' + d.id + '"' + (busy ? " disabled" : "") + ' aria-label="Make a video of ' + esc(which(d)) + '">Make</button>' : "") + "</div>";
     }
     function draw() {
-      var html = "", date = null;
-      got.days.filter(function (d) { return d.video || d.clips || d.now; }).forEach(function (d) {
-        if (d.date !== date) { html += (date ? "</div>" : "") + '<h2 class="day">' + esc(dayName(d.date)) + '</h2><div class="rows">'; date = d.date; }
-        html += item(d);
+      var html = "", days = got.days.filter(function (d) { return d.video || d.clips || d.now; });
+      days.map(function (d) { return d.date; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).forEach(function (date) {
+        var mine = days.filter(function (d) { return d.date === date; });
+        var made = mine.filter(function (d) { return d.video; }).map(item).join("");
+        html += '<section><h2 class="day">' + esc(dayName(date)) + "</h2>" + (made ? '<div class="covers">' + made + "</div>" : "") +
+          mine.filter(function (d) { return !d.video; }).map(item).join("") + "</section>";
       });
-      daysEl.innerHTML = html + "</div>";
+      daysEl.innerHTML = days.some(function (d) { return d.video || d.enough; }) ? '<div class="days">' + html + "</div>"
+        : '<div class="start"><h2>No videos yet</h2><p>A video needs at least 3 clips from one day with something to show.</p></div>';
       var j = got.job;
       jobEl.innerHTML = j && j.state === "working" ? jobCard(j) : "";
       if (j && j.state === "working") follow(root, function (now) { got.job = now; jobEl.innerHTML = jobCard(now); }, finished);
@@ -205,16 +208,17 @@
   /* ------------------------------------------------------- Home */
 
   H.home = function () {
-    return '<a class="card hlhome" id="hlHome" href="#/highlights"><span class="tile">' + icon("film") + "</span><span><b>Highlights</b><small>The best clips of the day in one short video</small></span>" + icon("fwd") + "</a>";
+    return '<section><div class="sec"><h2>Highlights</h2><a class="linkb" href="#/highlights">All videos' + icon("fwd") +
+      '</a></div><div id="hlHome"><p class="muted">The best clips of each day, as one short video.</p></div></section>';
   };
-  H.fillHome = async function (root) {
+  /* The newest video: a large picture on a computer, a row on a phone. */
+  H.fillHome = async function (root, large) {
     try {
-      var v = (await API.highlightsLatest()).video, a = root.querySelector("#hlHome");
-      if (!v || !a) return;
-      a.href = "#/highlights/" + v.id;
-      a.querySelector("small").textContent = which(v);
-      a.querySelector(".tile").outerHTML = picture(v);
-    } catch (e) { /* the link still works */ }
+      var v = (await API.highlightsLatest()).video, box = root.querySelector("#hlHome");
+      if (!v || !box) return;
+      var words = "<b>" + KIND[v.kind] + "</b><small>" + esc(dayName(v.date)) + "</small>";
+      box.innerHTML = '<a class="' + (large ? "cover" : "hl") + '" href="#/highlights/' + v.id + '">' + picture(v) + (large ? words : '<span class="t">' + words + "</span>") + "</a>";
+    } catch (e) { /* the link above still works */ }
   };
 
   /* ------------------------------------------------------- Settings */
@@ -228,7 +232,7 @@
     function used() {
       return s.videos ? s.videos + (s.videos === 1 ? " video, " : " videos, ") + (s.used < 1e6 ? "under 1" : Math.round(s.used / 1e6)) + " MB" : "None";
     }
-    body.innerHTML = K.card(K.swRow("hlAuto", s.auto, "Make them every day", "The day before, and that night's wildlife. If this is off, a video is made when someone asks for one.") +
+    body.innerHTML = K.card(K.swRow("hlAuto", s.auto, "Make them every day", "The day before, and the night that followed. If this is off, a video is made when someone asks for one.") +
         K.row("Time", "Last night's video stops at this time if it is before noon.", '<input class="fld" type="time" id="hlTime" aria-label="Time of day" value="' + esc(s.time) + '">')) +
       '<h3 class="sgrp">Space</h3>' + K.card(
         K.row("Keep videos for", "", K.select("hlKeep", "Keep videos for", options([3, 7, 14, 30, 90], s.keep_days, function (n) { return n + (n === 1 ? " day" : " days"); }), s.keep_days)) +
@@ -250,5 +254,5 @@
   }
   var after = S.SECTIONS.map(function (s) { return s.id; }).indexOf("moments") + 1;
   S.SECTIONS.splice(after, 0, { id: "highlights", group: "Cameras and clips", icon: "film", admin: true, title: "Highlights", text: "A daily video of the best clips",
-    words: "best summary night wildlife schedule keep space delete", draw: settings });
+    words: "best summary overnight night wildlife schedule keep space delete", draw: settings });
 })();

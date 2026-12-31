@@ -135,9 +135,10 @@
   async function draw(body) {
     var h = await API.systemHealth(), top = overall(h), admin = P.isAdmin();
     body.innerHTML =
-      '<div class="card note ' + top[0] + '" role="status">' + icon(top[0] === "ok" ? "ok" : top[0] === "w" ? "warn" : "pulse") + "<div><b>" + esc(top[1]) + "</b><small>" + esc(top[2]) + "</small></div></div>" +
+      (h.problems.length ? '<p class="hcount" role="status"><b>' + esc(top[1]) + "</b> <small>" + esc(top[2].replace(/\.$/, "")) + "</small></p>"
+        : '<div class="card note ' + top[0] + '" role="status">' + icon(top[0] === "ok" ? "ok" : "pulse") + "<div><b>" + esc(top[1]) + "</b><small>" + esc(top[2]) + "</small></div></div>") +
       (h.problems.length ? '<ul class="card hprob">' + h.problems.map(function (p) {
-        return '<li class="row"><div><b>' + esc(p.title) + "</b><small>" + esc(p.message) + "</small></div>" +
+        return '<li class="row">' + icon("warn") + "<div><b>" + esc(p.title) + "</b><small>" + esc(p.message) + "</small></div>" +
           (p.link && admin ? '<a class="btn" href="#/settings/' + esc(p.link) + '">Open</a>' : "") + "</li>";
       }).join("") + "</ul>" : "") +
       group("Blink", blinkRows(h)) + group("Cameras", cameras(h)) +

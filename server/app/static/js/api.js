@@ -172,6 +172,8 @@
   var MOCK_STATUS = {
     logged_in: true,
     camera_count: 4,
+    last_synced: minsAgo(2),
+    ai_ready: true,
     name: "Sync Module 2",
     sync_module: {
       name: "Sync Module 2", firmware: "2.1.7", version: "2.1.7",
@@ -736,6 +738,13 @@
     return withMock(get("/api/notifications/events"), function () { return clone(MOCK_EVENTS); });
   };
 
+  /* Look for new clips on the USB drive now: {new, last_synced}. */
+  API.syncClips = function () {
+    return mockSend(send("POST", "/api/clips/sync", {}), function () {
+      return { "new": 0, last_synced: new Date().toISOString() };
+    });
+  };
+
   /* ---- AI ---- */
 
   API.aiSettings = function () {
@@ -970,16 +979,17 @@
   };
 
   /* Blink session status and re-login. Both need enforce_auth on and a
-   * signed-in user (403 otherwise). The relogin body takes an otp only
-   * when Blink asked for a one-time code. */
+   * signed-in user (403 otherwise). body: {otp} when Blink asked for a
+   * one-time code, {new_code: true} for another one, {email, password}
+   * when the server has none, or nothing to use the server's own. */
   API.accountStatus = function () {
     return withMock(get("/api/account/status"), function () {
       return { available: true, state: "logged_in", email: "demo@example.com" };
     });
   };
 
-  API.accountRelogin = function (otp) {
-    return send("POST", "/api/account/relogin", otp ? { otp: otp } : {});
+  API.accountRelogin = function (body) {
+    return send("POST", "/api/account/relogin", body || {});
   };
 
   /* The Blink one-time code route on the main app (works even when the

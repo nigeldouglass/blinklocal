@@ -534,6 +534,10 @@ class BackfillApiTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="ai-backfill-api-")
+        # The made-up tagger, which counts as an AI only when asked for.
+        asked = mock.patch.dict(os.environ, AI_MOCK="1")
+        asked.start()
+        self.addCleanup(asked.stop)
         os.environ["DATA_DIR"] = self.tmp
         store.DATA_DIR = self.tmp
         store.AI_DIR = os.path.join(self.tmp, "ai")

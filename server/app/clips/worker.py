@@ -131,8 +131,13 @@ class ClipWorker:
             self._download_and_thumbnail(rec)
         except downloader.DownloadError as exc:
             log.warning("clip %s failed: %s", clip_id, exc)
-            self.store.update(clip_id, state=store_mod.STATE_FAILED,
-                              error=str(exc))
+            now = self.store.get(clip_id) or rec
+            if now.get("drive_id") != rec.get("drive_id"):
+                # Blink gave it a new id meanwhile, so that one is next.
+                self.store.update(clip_id, state=store_mod.STATE_QUEUED)
+            else:
+                self.store.update(clip_id, state=store_mod.STATE_FAILED,
+                                  error=str(exc))
         except Exception as exc:
             log.error("clip %s failed unexpectedly:\n%s", clip_id,
                       traceback.format_exc())
@@ -152,7 +157,7 @@ class ClipWorker:
                               error="waiting for Blink login")
             return
 
-        item = index.get_item(clip_id)
+        item = index.item_for(self.store.get(clip_id) or rec)
         if item is None:
             # Index file survived a restart but the manifest registry
             # did not: try one refresh before giving up.
@@ -161,7 +166,7 @@ class ClipWorker:
             except Exception as exc:
                 log.debug("manifest refresh for clip %s failed: %s",
                           clip_id, exc)
-            item = index.get_item(clip_id)
+            item = index.item_for(self.store.get(clip_id) or rec)
         if item is None:
             raise downloader.DownloadError(
                 "clip is not on the drive's manifest any more"

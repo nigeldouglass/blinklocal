@@ -63,7 +63,8 @@ class FakeItem:
     def __init__(self, clip_id, camera="Driveway", fail_download=False):
         self.id = clip_id
         self.name = camera
-        self.created_at = datetime.datetime.now().replace(microsecond=0)
+        self.created_at = datetime.datetime.now().replace(
+            second=int(clip_id) % 60, microsecond=0)
         self.size = 36864
         self.size_bytes = 36864 * 1024
         self.fail_download = fail_download
@@ -678,7 +679,8 @@ class BackfillParallelTests(TempDataDir):
     def test_the_address_passes_the_chosen_clips_on(self):
         import importlib
         router = importlib.import_module("app.ai.router")
-        with mock.patch.object(router.backfill, "start_backfill") as start:
+        with mock.patch.dict(os.environ, AI_MOCK="1"), \
+                mock.patch.object(router.backfill, "start_backfill") as start:
             router.backfill_start(router.BackfillRequest(
                 mode="refresh", ids=["7"], clip_store=object()), _admin={})
         self.assertEqual(start.call_args.kwargs["only"], ["7"])
@@ -689,6 +691,13 @@ class BackfillParallelTests(TempDataDir):
 class SettingsEndpointTests(TempDataDir):
     """The settings and backfill endpoints: the tag limit, and the two
     passes. Accounts live in the temp dir like the rest of this file."""
+
+    def setUp(self):
+        super().setUp()
+        # The made-up tagger, which counts as an AI only when asked for.
+        asked = mock.patch.dict(os.environ, AI_MOCK="1")
+        asked.start()
+        self.addCleanup(asked.stop)
 
     def _client(self):
         settings_store._cache.update({"mtime": None, "settings": None})

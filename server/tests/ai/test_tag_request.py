@@ -23,6 +23,7 @@ class TagRequestTests(unittest.TestCase):
         sent = {"clip_path": "http://192.0.2.1/x.mp4", "thumbnail_path": "/etc/hosts"}
         for action in ("tag", "refresh"):
             with self.subTest(action), \
+                    mock.patch.dict(os.environ, AI_MOCK="1"), \
                     mock.patch.object(service, "tag_clip", return_value={}) as tag:
                 self.assertEqual(client.post(f"/api/ai/{action}/7", json=sent).status_code, 200)
                 clip, picture = tag.call_args.args[:2]

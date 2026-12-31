@@ -48,6 +48,11 @@ def get_item(clip_id):
     return _registry.get(str(clip_id))
 
 
+def item_for(rec):
+    """The drive's item for a clip record, under Blink's id for it now."""
+    return get_item(rec.get("drive_id") or rec["id"])
+
+
 def record_from_item(item):
     """One manifest item -> an index record. Defensive about the
     fields: size is KiB in blinkpy, size_bytes the byte count."""

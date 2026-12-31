@@ -340,6 +340,10 @@ class RefreshEndpointTests(unittest.TestCase):
     """
 
     def setUp(self):
+        # The made-up tagger, which counts as an AI only when asked for.
+        asked = mock.patch.dict(os.environ, AI_MOCK="1")
+        asked.start()
+        self.addCleanup(asked.stop)
         # the router submodule, not the APIRouter the package exports
         # under the same name
         import importlib

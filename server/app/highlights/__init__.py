@@ -1,5 +1,5 @@
 """Daily highlights: a short video of the day's best clips, and one of
-the night's wildlife.
+the night's.
 
     from .highlights import register as register_highlights
     register_highlights(app, clip_store)

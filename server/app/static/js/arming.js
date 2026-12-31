@@ -1,6 +1,6 @@
 /* ============================================================
  * arming.js - arming and disarming Blink: the control on the Cameras
- * page, the switch on each camera's card, and the "Arming schedule"
+ * page, the switch in each camera's menu, and the "Arming schedule"
  * settings page.
  * What is shown is always the last state Blink gave. A change says
  * "Waiting for Blink" until the server has read the new state back.
@@ -45,10 +45,10 @@
     var small = sys.waiting ? waitingText(sys)
       : [sys.changed && sys.changed.armed === sys.armed ? "Changed by " + (sys.changed.source === "schedule" ? "the schedule" : sys.changed.who) + " " + past(sys.changed.at) : "",
          next ? "Next: " + (next.armed ? "arms " : "disarms ") + A.soon(next.at) : ""].filter(Boolean).join(". ");
-    return '<div class="card armsys" data-sys="' + esc(sys.id) + '"><span class="tile' + (sys.armed ? " on" : "") + '">' + icon("shield") + "</span>" +
+    return '<div class="armsys" data-sys="' + esc(sys.id) + '">' + icon("shield", sys.armed ? "on" : "") +
       '<div role="status"><b>' + state + "</b>" + (small ? "<small>" + esc(small) + "</small>" : "") +
       (sys.error ? '<small class="bad">The last change did not work. ' + esc(sys.error) + "</small>" : "") + "</div>" +
-      (!admin ? "" : '<button class="btn' + (sys.armed === false ? " pri" : "") + '" data-armsys="' + (sys.armed === false) + '"' +
+      (!admin ? "" : '<button class="btn" data-armsys="' + (sys.armed === false) + '"' +
         (sys.waiting ? " disabled" : "") + ">" + (sys.waiting ? "Waiting…" : sys.armed === false ? "Arm" : "Disarm") + "</button>") + "</div>";
   };
 
@@ -76,8 +76,9 @@
         if (!card) return;
         var row = card.querySelector(".camarm");
         if (row) row.remove();
-        card.classList.add("arms");
-        card.insertAdjacentHTML("beforeend", A.cameraRow(c, admin));
+        card.querySelector(".cammenu").insertAdjacentHTML("beforeend", A.cameraRow(c, admin));
+        card.querySelector(".armword").innerHTML = c.waiting ? " · Waiting for Blink"
+          : c.armed === false ? ' · <span class="warnt">Motion detection off</span>' : "";
       });
       if (had) {
         var again = root.querySelector(had === "sys" ? "[data-armsys]" : '[data-armcam="' + CSS.escape(had) + '"]');

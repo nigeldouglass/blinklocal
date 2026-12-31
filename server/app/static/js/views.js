@@ -39,7 +39,8 @@
     mute: '<path d="M4 10v4h4l5 4V6L8 10zM17 9.500l4 5M21 9.500l-4 5"/>',
     sound: '<path d="M4 10v4h4l5 4V6L8 10zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/>',
     full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-    usb: '<path d="M8.500 10V4.500h7V10"/><rect x="6.500" y="10" width="11" height="10" rx="2"/>',
+    usb: '<g transform="rotate(45 12 12)"><path d="M9 9V3h6v6"/><rect x="7.500" y="9" width="9" height="13" rx="2"/><path d="M11 6v.1M13 6v.1" stroke-width="2.200"/></g>',
+    more: '<path d="M5.500 12h.1M12 12h.1M18.500 12h.1" stroke-width="3.400"/>',
     record: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.500" fill="currentColor"/>',
     picture: '<rect x="3.500" y="6" width="17" height="13" rx="2.500"/><circle cx="12" cy="12.500" r="3.200"/>',
     photos: '<rect x="3.500" y="7.500" width="14" height="12" rx="2.500"/><path d="M7 4.500h11a2.500 2.500 0 0 1 2.500 2.500v9M4 17l4-4 3 3 2.500-2.500 3.500 3.500"/>'
@@ -262,6 +263,20 @@
   };
   V.forget = function () { CLIPS = null; };
 
+  /* Whether this server has an AI to ask. Without one, the buttons that
+   * need it are left out. When it can't be told, they stay. */
+  var AI = null;
+  V.sawStatus = function (s) {
+    if (s && typeof s.ai_ready === "boolean") AI = s.ai_ready;
+    if (s && window.Sync) window.Sync.saw(s.last_synced);
+    return s;
+  };
+  V.aiReady = async function () {
+    if (AI === null) { try { V.sawStatus(await API.status()); } catch (e) { /* they stay */ } }
+    return AI !== false;
+  };
+  V.forgetAi = function () { AI = null; };
+
   function sameName(a, b) {
     return String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
   }
@@ -329,7 +344,7 @@
 
   /* One clip as a card. */
   V.clipCard = function (c, currentId) {
-    return '<a class="card clip" href="' + clipHref(c.id) + '" data-clip="' + esc(c.id) + '"' +
+    return '<a class="clip" href="' + clipHref(c.id) + '" data-clip="' + esc(c.id) + '"' +
       (String(c.id) === String(currentId) ? ' aria-current="true"' : "") + ">" + clipThumb(c, true) +
       '<span class="t"><b>' + esc(c.camera || "Unknown camera") + "</b>" +
       "<small>" + esc(stampDate(c.timestamp)) + " · " + esc(clock(c.timestamp)) + "</small>" +
@@ -356,10 +371,10 @@
       (isLive(c) ? '<span class="pill none">Recorded live</span>' : "") + "</span></span>" +
       '<p><b style="color:var(--text)">' + rowCount(row) + "</b>. ";
     if (moment) {
-      return '<a class="card clip stack" href="' + clipHref(address) + '" data-clip="' + esc(address) + '"' +
+      return '<a class="clip stack" href="' + clipHref(address) + '" data-clip="' + esc(address) + '"' +
         (address === String(currentId) ? ' aria-current="true"' : "") + ">" + top + "Play as one video</p></a>";
     }
-    return '<div class="card grp"><button class="clip stack" data-group="' + esc(c.id) + '" aria-expanded="' + !!open +
+    return '<div class="grp"><button class="clip stack" data-group="' + esc(c.id) + '" aria-expanded="' + !!open +
       '" aria-controls="' + id + '">' + top + (open ? "Hide them" : "Show them all") + "</p></button>" +
       '<div class="kids" id="' + id + '"' + (open ? "" : " hidden") + ">" +
       (open ? row.map(function (k) {
@@ -370,39 +385,49 @@
       }).join("") : "") + "</div></div>";
   };
 
+  /* The newest sighting on Home, with a large picture. */
+  V.clipLead = function (row) {
+    var c = row[row.length - 1], group = row.length > 1, moment = group && V.momentsOn();
+    if (moment) ROWS[row[0].id] = row;
+    var id = moment ? MOMENT + row[0].id : c.id, said = c.ai_summary ? esc(cap(c.ai_summary)) : "";
+    var tags = rowTags(row).slice(0, 3).map(function (x) { return '<span class="pill' + (x.mine ? " mine" : "") + '">' + esc(cap(x.tag)) + "</span>"; }).join("");
+    return '<a class="lead" href="' + clipHref(id) + '" data-clip="' + esc(id) + '">' +
+      clipThumb(moment ? Object.assign({}, c, { duration_label: lengthOf(row) }) : c, true, moment ? row.length : 0) +
+      '<span class="lt"><b>' + esc(cameraNames(row)) + "</b><small>" + esc(stampDate(c.timestamp)) + " · " + esc(group ? clockRange(row) : clock(c.timestamp)) + "</small>" +
+      (group ? '<span class="pills">' + tags + "</span><p>" + (moment ? "<b>" + rowCount(row) + "</b>. Play as one video" : "The first of <b>" + rowCount(row) + "</b>") + "</p>"
+        : pills(c) + (said ? "<p>" + said + "</p>" : "")) + "</span></a>";
+  };
+
   /* ------------------------------------------------------- Cameras */
 
-  function camPicture(cam, times, what) {
+  function camPicture(cam, times) {
     var t = times[cam.camera_id];
     return '<span class="pic"><span class="nopic">No picture yet</span>' +
       (t !== undefined || API.MOCK ? '<img class="phimg" src="' + esc(API.camThumbUrl(cam.camera_id)) + '" alt="" onerror="this.remove()">' : "") +
-      (what === "tile" ? '<span class="play">' + icon("play") + "</span>" : "") +
-      (t ? '<span class="when">' + (what === "tile" ? "Picture from " : "") + esc(recent(t).replace(/^today, /, "")) + "</span>" : "") +
-      "</span>";
+      '<span class="nm">' + icon("play") + "<b>" + esc(cam.name) + "</b></span>" +
+      (t ? '<span class="when">Picture from ' + esc(recent(t).replace(/^today, /, "")) + "</span>" : "") + "</span>";
   }
-  /* Small tile for Home. */
+  /* The picture opens the camera live. Home shows only this. */
   V.camTile = function (cam, times) {
-    return '<a class="card cam" href="#/live/' + encodeURIComponent(cam.camera_id) + '" aria-label="Watch ' + esc(cam.name) + ' live">' +
-      camPicture(cam, times, "mini") + '<span class="mini">' + esc(cam.name) + "</span></a>";
+    return '<a class="open" href="#/live/' + encodeURIComponent(cam.camera_id) + '" aria-label="Watch ' + esc(cam.name) + ' live">' + camPicture(cam, times) + "</a>";
   };
 
+  /* arming.js fills in .armword and adds its switch to the menu. */
   function camCard(cam, times, clips) {
     var last = clips ? V.lastClipFrom(clips, cam.name) : null;
-    var batt = V.battery(cam);
-    return '<div class="card cam" data-cid="' + esc(cam.camera_id) + '">' +
-      '<a class="open" style="text-decoration:none;color:inherit" href="#/live/' + encodeURIComponent(cam.camera_id) + '" aria-label="Watch ' + esc(cam.name) + ' live">' +
-      camPicture(cam, times, "tile") +
-      '<span class="meta"><b>' + esc(cam.name) + "</b>" +
-      (cam.online === false ? '<small class="warnt">Offline. Check it is near the sync module.</small>' : "") +
-      '<small' + (batt.low ? ' class="warnt"' : "") + ">" + esc(batt.text + temperature(cam)) + "</small>" +
-      "<small>" + (clips ? (last ? "Last clip " + esc(recent(last.timestamp)) : "No clips yet") : "Clips not available") + "</small></span></a>" +
-      '<button class="btn ic dev-thumb" data-picture="' + esc(cam.camera_id) + '" aria-label="Update picture for ' + esc(cam.name) + '" title="Update picture">' +
-      icon("refresh") + "</button></div>";
+    var batt = V.battery(cam), id = "more-" + esc(cam.camera_id);
+    return '<div class="cam" data-cid="' + esc(cam.camera_id) + '">' + V.camTile(cam, times) +
+      '<div class="cap"><div>' +
+      (cam.online === false ? '<small class="warnt">' + icon("warn") + "Offline. Check it is near the sync module.</small>" : "") +
+      "<small><span" + (batt.low ? ' class="warnt">' + icon("warn") : ">") + esc(batt.text) + "</span>" + esc(temperature(cam)) + '<span class="armword"></span></small>' +
+      "<small>" + (clips ? (last ? "Last clip " + esc(recent(last.timestamp)) : "No clips yet") : "Clips not available") + "</small></div>" +
+      '<button class="btn ic flat" data-more aria-expanded="false" aria-controls="' + id + '" aria-label="More for ' + esc(cam.name) + '" title="More">' + icon("more") + "</button>" +
+      '<div class="cammenu" id="' + id + '" hidden><button data-picture="' + esc(cam.camera_id) + '">' + icon("refresh") + "Update picture</button></div></div></div>";
   }
 
   V.cameras = async function (root) {
     root.innerHTML = '<div class="head"><div><h1>Cameras</h1></div></div><div class="card empty" role="status">Loading cameras…</div>';
-    var status = await API.status();
+    var status = V.sawStatus(await API.status());
     var got = await Promise.all([
       V.pictureTimes(),
       V.loadClips(true).catch(function (e) { if (e && e.offline) throw e; return null; })
@@ -422,12 +447,12 @@
     function fact(k, v) { return "<div><dt>" + k + "</dt><dd>" + v + "</dd></div>"; }
 
     root.innerHTML =
-      '<div class="head"><div><h1>Cameras</h1><p class="sub">Tap a camera to watch it live. One plays at a time.</p></div>' +
-      '<div class="phlinks"><a class="btn" href="#/photos">' + icon("photos") + 'Photos</a><button class="btn deskonly" data-all>' + icon("refresh") + "Update all pictures</button></div></div>" +
+      '<div class="head"><div><h1>Cameras</h1></div>' +
+      '<div class="phlinks"><a class="linkb" href="#/photos">' + icon("photos") + 'Photos</a><button class="btn deskonly" data-all>' + icon("refresh") + "Update all pictures</button></div></div>" +
       '<div class="cams">' + cams.map(function (c) { return camCard(c, times, clips); }).join("") + "</div>" +
       '<button class="btn phoneonly wide gap" data-all>Update all pictures</button>' +
-      '<div class="sec"><h2>Sync module</h2></div><dl class="card kv" style="padding:2px 14px;max-width:620px">' +
-      '<div style="border:0"><dt>' + esc(sm.name || "Sync module") + '</dt><dd><i class="dot' + (smOnline ? "" : " b") + '"></i> ' +
+      '<div class="sec"><h2>Sync module</h2></div><dl class="kv narrow">' +
+      '<div><dt>' + esc(sm.name || "Sync module") + '</dt><dd><i class="dot' + (smOnline ? "" : " b") + '"></i> ' +
       (smOnline ? "Online" : "Offline") + "</dd></div>" +
       fact("Clips on the USB drive", clips ? onDrive.length : "Not available") +
       fact("Copied to this server", clips ? copied + " of " + onDrive.length : "Not available") +
@@ -443,24 +468,42 @@
       if (!card) return;
       var cam = cams.filter(function (c) { return String(c.camera_id) === String(cid); })[0];
       card.classList.remove("busy");
-      card.querySelector(".pic").outerHTML = camPicture(cam, times, "tile");
-      var b = card.querySelector(".dev-thumb");
-      b.disabled = false;
-      b.innerHTML = icon("refresh");
+      card.querySelector(".pic").outerHTML = camPicture(cam, times);
+      card.querySelector("[data-picture]").disabled = false;
     }
     function busy(cid) {
       var card = root.querySelector('.cam[data-cid="' + CSS.escape(String(cid)) + '"]');
       if (!card) return;
       card.classList.add("busy");
-      var b = card.querySelector(".dev-thumb");
-      b.disabled = true;
-      b.innerHTML = icon("refresh", "spin");
+      card.querySelector("[data-picture]").disabled = true;
+      var said = card.querySelector(".when");
+      if (said) said.remove();
+      card.querySelector(".pic").insertAdjacentHTML("beforeend", '<span class="when" role="status">Updating…</span>');
     }
+    /* One menu is open at a time. */
+    function menu(button) {
+      root.querySelectorAll("[data-more]").forEach(function (b) {
+        var on = b === button && b.getAttribute("aria-expanded") !== "true";
+        b.setAttribute("aria-expanded", String(on));
+        b.nextElementSibling.hidden = !on;
+      });
+    }
+    root.addEventListener("keydown", function (ev) {
+      var open = ev.key === "Escape" && root.querySelector('[data-more][aria-expanded="true"]');
+      if (open) { menu(null); open.focus(); }
+    });
+    document.addEventListener("click", function away(ev) {
+      if (!root.isConnected) { document.removeEventListener("click", away); return; }
+      if (!ev.target.closest(".cammenu,[data-more],dialog")) menu(null);
+    });
 
     root.addEventListener("click", async function (ev) {
-      var one = ev.target.closest("[data-picture]");
+      var one = ev.target.closest("[data-picture]"), more = ev.target.closest("[data-more]");
+      if (more) { menu(more); return; }
       if (one) {
         var cid = one.getAttribute("data-picture");
+        menu(null);
+        one.closest(".cam").querySelector("[data-more]").focus({ preventScroll: true });
         busy(cid);
         try {
           times[cid] = (await API.captureCamThumb(cid)).updated_at || new Date().toISOString();
@@ -595,9 +638,9 @@
         var c = row[0], s = rowTags(row).map(function (x) { return cap(x.tag); }).join(", ");
         var many = row.length > 1 && V.momentsOn();
         if (many) ROWS[c.id] = row;
-        return '<a class="card kid" style="padding:8px 12px 8px 8px" href="' + clipHref(many ? MOMENT + c.id : c.id) + '">' + clipThumb(c, false) +
+        return '<a class="kid" href="' + clipHref(many ? MOMENT + c.id : c.id) + '">' + clipThumb(c, false) +
           "<span><b>" + esc(s || nothingWord(c)) + "</b><br><small>" + esc(stampDate(c.timestamp)) + " · " +
-          esc(clock(c.timestamp)) + (row.length > 1 ? " · " + row.length + " clips" : "") + "</small></span>" + icon("fwd") + "</a>";
+          esc(clock(c.timestamp)) + (row.length > 1 ? " · " + row.length + " clips" : "") + "</small></span></a>";
       }).join("") : '<div class="card empty"><p style="margin:0">No clips from this camera yet.</p></div>';
     } catch (e) {
       clipsBox.innerHTML = '<div class="card empty"><p style="margin:0">Clips could not be loaded.</p></div>';
@@ -621,7 +664,7 @@
       root.innerHTML =
         '<div class="back"><a class="linkb" href="#/cameras">' + icon("back") + "Cameras</a></div>" +
         '<div class="head" style="margin-bottom:12px"><div><h1>' + esc(cam.name) + '</h1><p class="sub">' +
-        esc(batt.text + temperature(cam)) + '</p></div><a class="btn" href="#/photos/' + encodeURIComponent(cam.camera_id) + '">' + icon("photos") + "Photos</a></div>" +
+        esc(batt.text + temperature(cam)) + '</p></div><a class="linkb" href="#/photos/' + encodeURIComponent(cam.camera_id) + '">' + icon("photos") + "Photos</a></div>" +
         '<div class="playg"><div>' +
           '<div class="stage" id="lvStage">' +
             '<img class="still" id="lvStill" src="' + esc(API.camThumbUrl(cam.camera_id)) + '" alt="" onerror="this.remove()">' +
@@ -632,11 +675,11 @@
             '<span class="badge" id="lvBadge" hidden></span>' +
             '<button class="btn exitfull" id="lvExitFull">Close full screen</button>' +
           "</div>" +
-          '<div class="ctl">' +
-            '<button class="btn pri grow" id="lvRec" disabled>Record</button>' +
-            '<button class="btn" id="lvMute">' + icon("mute") + "Sound off</button>" +
-            '<button class="btn ic" id="lvFull" aria-label="Full screen" title="Full screen">' + icon("full") + "</button>" +
-            '<button class="btn ic" id="lvThumb" aria-label="Use this moment as the camera picture" title="Use as camera picture" disabled>' + icon("picture") + "</button>" +
+          '<div class="lctl">' +
+            '<button id="lvMute">' + icon("mute") + "<span>Sound off</span></button>" +
+            '<button id="lvRec" disabled><i class="recmark" aria-hidden="true"></i><span>Record</span></button>' +
+            '<button id="lvFull">' + icon("full") + "<span>Full screen</span></button>" +
+            '<button id="lvThumb" title="Use this moment as the camera\'s picture" disabled>' + icon("picture") + "<span>Use as picture</span></button>" +
           "</div>" +
           '<div id="lvAskSlot"><div class="card ask" id="lvconfirm" role="alertdialog" aria-labelledby="lvAskT" hidden>' +
             '<h2 id="lvAskT">Keep recording?</h2><p>It stops and saves in <b id="lvCount">10</b> seconds if you don\'t answer.</p>' +
@@ -644,9 +687,9 @@
             '<button class="btn" id="lvAskStop">Stop and save</button></div></div></div>' +
           '<p class="muted" style="margin-top:10px" id="lvSound" role="status" hidden></p>' +
           '<p class="muted" style="margin-top:10px" id="lvRecInfo" role="status"></p>' +
-          '<div id="lvAlerts" class="gap"></div>' +
+          '<div id="lvAlerts" class="plain"></div>' +
         "</div>" +
-        '<section><div class="sec"><h2>Recent clips from here</h2></div><div class="rows" id="lvClips"><p class="muted">Loading…</p></div>' +
+        '<section><div class="sec"><h2>Recent clips from here</h2></div><div class="kidrows" id="lvClips"><p class="muted">Loading…</p></div>' +
         '<a class="linkb" href="#/settings/wasted~' + encodeURIComponent(cam.name) + '">Clips with nothing in them' + icon("fwd") + '</a></section></div>';
 
       if (window.AlertRules) window.AlertRules.live(root.querySelector("#lvAlerts"), cam.name);
@@ -710,9 +753,8 @@
         }
         recBtn.disabled = !on && !liveCtx.recOn;
         thumbBtn.disabled = !on;
-        recBtn.classList.toggle("rec", liveCtx.recOn);
-        recBtn.classList.toggle("pri", !liveCtx.recOn);
-        recBtn.textContent = liveCtx.recOn ? "Stop and save" : "Record";
+        recBtn.classList.toggle("on", liveCtx.recOn);
+        recBtn.querySelector("span").textContent = liveCtx.recOn ? "Stop and save" : "Record";
         if (liveCtx.recOn) recInfo.textContent = "Saves to the Library when you stop or leave this page.";
       }
       function liveRecTime() {
@@ -753,9 +795,9 @@
         var state = liveCtx.useVideo ? (video.muted || video.hidden ? "off"
           : pictureShowing() ? "on" : "starting") : sound.state();
         var on = state === "on";
-        muteBtn.innerHTML = icon(on ? "sound" : "mute") + (on ? "Sound on"
+        muteBtn.innerHTML = icon(on ? "sound" : "mute") + "<span>" + (on ? "Sound on"
           : state === "starting" ? "Starting sound…"
-          : state === "blocked" ? "Tap for sound" : "Sound off");
+          : state === "blocked" ? "Tap for sound" : "Sound off") + "</span>";
         muteBtn.setAttribute("aria-pressed", String(on));
       }
 
@@ -1000,13 +1042,13 @@
 
       thumbBtn.addEventListener("click", function () {
         thumbBtn.disabled = true;
-        thumbBtn.innerHTML = icon("refresh", "spin");
+        thumbBtn.innerHTML = icon("refresh", "spin") + "<span>Updating…</span>";
         API.captureCamThumb(cam.camera_id).then(function () {
           UI.toast("Camera picture updated", "ok");
         }).catch(function (e) {
           UI.toast("The camera picture could not be updated: " + e.message, "bad");
         }).then(function () {
-          thumbBtn.innerHTML = icon("picture");
+          thumbBtn.innerHTML = icon("picture") + "<span>Use as picture</span>";
           paint();
         });
       });
@@ -1271,7 +1313,7 @@
   V.library = async function (root, pane) {
     pane = pane || {};
     root.innerHTML = '<div class="head"><h1>Library</h1></div>' + V.librarySwitch("library") + '<div class="card empty" role="status">Loading clips…</div>';
-    var clips = await V.loadClips(true);
+    var clips = (await Promise.all([V.loadClips(true), API.status().then(V.sawStatus, function () { return null; })]))[0];
     var names = [], tagCount = {}, tagMine = {};
     clips.forEach(function (c) {
       var n = String(c.camera || "").trim();
@@ -1287,14 +1329,15 @@
     var current = pane.current || null;
 
     root.innerHTML =
-      '<div class="head"><div><h1>Library</h1><p class="sub" id="libCount" role="status"></p></div><button class="btn" id="selBtn" aria-pressed="false">Select</button></div>' + V.librarySwitch("library") +
+      '<div class="head lib"><div><h1>Library</h1><p class="synced"><span id="libCount" role="status"></span> · ' + Sync.line() + '</p></div><div class="hacts">' + Sync.button(true) +
+        '<button class="linkb" id="selBtn" aria-pressed="false">Select</button></div></div>' + V.librarySwitch("library") +
       '<div class="find"><label class="search">' + icon("search") + '<span class="sr">Search clips</span>' +
         '<input id="q" type="search" placeholder="Search clips" autocomplete="off" value="' + esc(f.q) + '"></label>' +
         '<button class="btn" id="fBtn" aria-expanded="false" aria-controls="fPanel"></button></div>' +
       '<button class="chip datechip" id="fDates" hidden></button>' +
       '<button class="chip datechip onlychip" id="fOnly" hidden></button>' +
       '<div class="chips" role="group" aria-label="What was seen" id="fKinds"></div>' +
-      '<div class="card panel" id="fPanel" hidden>' +
+      '<div class="panel" id="fPanel" hidden>' +
         '<div class="two"><div><label class="l" for="fCam">Camera</label><select class="fld" id="fCam"><option value="">All cameras</option>' +
           names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + "</option>"; }).join("") + "</select></div>" +
         '<div><label class="l" for="fDay">Day</label><select class="fld" id="fDay"><option value="">Any day</option>' +
@@ -1307,7 +1350,7 @@
               esc(cap(t)) + "</span></label></td><td>" + tagCount[t] + "</td></tr>";
           }).join("") + "</tbody></table></div>" : '<p class="muted">No clips have tags yet.</p>') +
         '<div class="acts"><button class="btn pri" id="fDone">Show clips</button><button class="btn" data-clear>Clear</button></div></div>' +
-      '<section class="card strip" id="strip" aria-label="Timeline" hidden></section>' +
+      '<section class="strip" id="strip" aria-label="Timeline" hidden></section>' +
       '<div id="rows"></div><div id="alike"></div>';
 
     var $ = function (s) { return root.querySelector(s); };
@@ -1361,7 +1404,7 @@
         $("#fOnly").setAttribute("aria-label", f.only.label + ". Show all clips");
       }
       $("#fBtn").innerHTML = icon("filter") + "<span>Filter" + (n ? " (" + n + ")" : "") + "</span>";
-      $("#libCount").textContent = found.length === clips.length ? clips.length + (clips.length === 1 ? " clip" : clips.length ? " clips, newest first" : " clips")
+      $("#libCount").textContent = found.length === clips.length ? clips.length + (clips.length === 1 ? " clip" : " clips")
         : found.length + " of " + clips.length + " clips";
       $("#fKinds").innerHTML = KINDS.map(function (k) {
         return '<button class="chip" data-kind="' + k.id + '" aria-pressed="' + (f.kind === k.id) + '">' + k.label +
@@ -1529,14 +1572,14 @@
         (clip.cached ? ' src="' + esc(API.clipVideoUrl(clip.id)) + '"' : "") + "></video>" +
         '<div class="mid" id="cacheNote" role="status" hidden></div>') + "</div>" +
       '<div id="ai-summary"></div>' +
-      '<div class="ctl"><button class="btn pri" id="saveClip"' + (clip.cached ? "" : " disabled") + ">" + icon("share") + "Share clip</button>" +
-        '<button class="btn" id="askAI">' + icon("refresh") + "Ask AI again</button></div>" +
-      '<section class="card box"><h2>Tags</h2><div id="tags-area"><p class="muted">Loading tags…</p></div></section>' +
-      '<details class="card" id="sceneBox" hidden><summary></summary><div class="tags" id="scene-area" style="padding:0 14px 14px"></div></details>' +
-      '<details class="card"><summary>Clip details</summary><dl class="kv">' +
+      '<p class="by" id="byAI" hidden><span id="byWho">Written by AI</span><button class="linkb" id="askAI" hidden>Ask AI again</button></p>' +
+      '<div class="ctl"><button class="btn pri" id="saveClip"' + (clip.cached ? "" : " disabled") + ">" + icon("share") + "Share clip</button></div>" +
+      '<section class="tagbox"><h2>Tags</h2><div id="tags-area"><p class="muted">Loading tags…</p></div></section>' +
+      '<details class="fold" id="sceneBox" hidden><summary></summary><div class="tags" id="scene-area"></div></details>' +
+      '<details class="fold"><summary>Clip details</summary><dl class="kv">' +
         fact("Recorded", stampDate(clip.timestamp) + ", " + clock(clip.timestamp)) + fact("Length", clip.duration_label) +
         fact("File size", clip.size_label) + '<div><dt>Saved copies</dt><dd id="copies">' + esc(copies()) + "</dd></div>" +
-        '<div id="starred" hidden><dt>Favourite</dt><dd></dd></div>' + fact("Clip number", clip.id) + '</dl><p class="muted" style="padding:0 14px 14px">This app never deletes clips from the USB drive. Use the Blink app for that.</p>' + Keep.deleteBox(clip) + "</details>";
+        '<div id="starred" hidden><dt>Favourite</dt><dd></dd></div>' + fact("Clip number", clip.id) + '</dl><p class="muted">This app never deletes clips from the USB drive. Use the Blink app for that.</p>' + Keep.deleteBox(clip) + "</details>";
 
     var $ = function (s) { return root.querySelector(s); };
     function showStarred() {
@@ -1650,7 +1693,7 @@
     var ask = $("#askAI");
     ask.addEventListener("click", async function () {
       ask.disabled = true;
-      ask.innerHTML = icon("refresh", "spin") + "Asking the AI…";
+      ask.textContent = "Asking the AI…";
       try {
         /* With tags already there the AI improves on them. */
         if (tagger.tagged()) await API.redoClipTags(clip.id); else await API.tagClip(clip.id);
@@ -1659,9 +1702,10 @@
         UI.toast("Tags and summary updated", "ok");
       } catch (e) { UI.toast("The AI could not look at this clip: " + e.message, "bad"); }
       ask.disabled = false;
-      ask.innerHTML = icon("refresh") + "Ask AI again";
+      tagger.paint();
     });
-    await tagger.load();
+    var got = await Promise.all([V.aiReady(), tagger.load()]);
+    tagger.offer(got[0]);
   };
 
   /* A moment: its clips, oldest first, played as one video. */
@@ -1696,7 +1740,7 @@
         '<button data-each="1" aria-pressed="false">One per camera (' + cams.length + ")</button></div>" : "") +
       '<div class="ctl"><button class="btn pri" id="momShare">' + icon("share") + 'Share moment</button></div>' +
       '<p class="muted gap" id="momShareNote" role="status" hidden></p>' +
-      '<div class="sec"><h2>Clips in this moment</h2></div><div class="card kids momlist">' + parts.map(function (p, i) {
+      '<div class="sec"><h2>Clips in this moment</h2></div><div class="kids momlist">' + parts.map(function (p, i) {
         return '<div class="kid"><button class="mompart" data-part="' + i + '">' + clipThumb(p.clip, false) +
           "<span><b>" + esc(cams.length > 1 ? p.clip.camera : clock(p.clip.timestamp)) + "</b> <small>" +
             esc([cams.length > 1 ? clock(p.clip.timestamp) : "", p.clip.duration_label].filter(Boolean).join(" · ")) + "</small>" +
@@ -1921,7 +1965,7 @@
   function clipTags(root, clip) {
     var area = root.querySelector("#tags-area"), scene = root.querySelector("#scene-area");
     var sceneBox = root.querySelector("#sceneBox"), summaryBox = root.querySelector("#ai-summary");
-    var meta = null, tags = [], suggestions = [], origins = null, adding = false;
+    var meta = null, tags = [], suggestions = [], origins = null, adding = false, ai = false;
 
     async function load() {
       tags = tagsOf(clip).slice();
@@ -1953,13 +1997,17 @@
             '<button data-dismiss="' + esc(x.tag) + '" aria-label="Dismiss suggested tag ' + esc(x.tag) + '">Dismiss</button></span>';
         }).join("") + (adding ? "" : '<button class="tag add" id="tagAdd">Add tag</button>') + "</div>" +
         (adding ? '<form class="addtag"><input class="fld" id="newTag" aria-label="New tag" placeholder="New tag" autocomplete="off" autocapitalize="none" maxlength="60">' +
-          '<button class="btn pri">Add</button><button type="button" class="btn" id="tagCancel">Cancel</button></form>' : "") +
-        '<p class="muted" style="margin-top:10px">Dashed tags came from the AI. Solid ones are yours.</p>';
+          '<button class="btn">Add</button><button type="button" class="btn" id="tagCancel">Cancel</button></form>' : "") +
+        (ai || tags.some(function (t) { return originOf(t) === "ai"; }) ? '<p class="muted" style="margin-top:10px">Dashed tags came from the AI. Solid ones are yours.</p>' : "");
       sceneBox.hidden = !s.scene.length;
       sceneBox.querySelector("summary").textContent = "Scene tags (" + s.scene.length + ")";
       scene.innerHTML = s.scene.map(chip).join("");
       var summary = (meta && meta.summary) || clip.ai_summary;
-      summaryBox.innerHTML = summary ? '<p class="sum">' + esc(cap(summary)) + '</p><p class="muted">Written by AI</p>' : "";
+      summaryBox.innerHTML = summary ? '<p class="sum">' + esc(cap(summary)) + "</p>" : "";
+      root.querySelector("#byWho").hidden = !summary;
+      root.querySelector("#askAI").hidden = !ai;
+      root.querySelector("#askAI").textContent = tagged() ? "Ask AI again" : "Ask AI";
+      root.querySelector("#byAI").hidden = !summary && !ai;
     }
     function take(r) {
       if (r.tags) tags = r.tags;
@@ -1995,6 +2043,8 @@
       if (tags.map(lower).indexOf(t) >= 0) { paint(); UI.toast("This clip already has that tag"); }
       else { await add(t, "Tag added"); if (!root.querySelector("#tagAdd")) paint(); }
     });
-    return { load: load, tagged: function () { return !!(meta && ((meta.tags || []).length || meta.summary)); } };
+    function tagged() { return !!(meta && ((meta.tags || []).length || meta.summary)); }
+    /* on: there is an AI to ask. */
+    return { load: load, paint: paint, tagged: tagged, offer: function (on) { ai = on; if (!adding) paint(); } };
   }
 })();

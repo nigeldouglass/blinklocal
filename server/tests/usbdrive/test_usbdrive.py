@@ -199,7 +199,7 @@ class EjectTests(Base):
             services.enqueue_download(self.clips, "2")
         self.assertEqual(refused.exception.status, 409)
         self.assertIn("ejected", str(refused.exception))
-        self.on_drive.append(dict(self.on_drive[0], id=3))
+        self.on_drive.append(dict(self.on_drive[0], id=3, created_at="2026-12-30T10:03:00+00:00"))
         self.assertTrue(self.do("mount"))
         self.assertEqual(self.drive()["state"], "working")
         self.assertIsNotNone(self.clips.get("3"))           # read straight away

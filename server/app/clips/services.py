@@ -9,6 +9,8 @@ import json
 import logging
 import os
 import threading
+import time
+from datetime import datetime, timezone
 
 from ..usbdrive import store as usb_drive
 from . import index, store as store_mod
@@ -93,6 +95,34 @@ def refresh(store, blink):
         ) from exc
     return {"indexed": n, "updated_at": store.updated_at,
             "summary": store.summary()}
+
+
+def _iso(unix):
+    return datetime.fromtimestamp(unix, timezone.utc).isoformat(
+        timespec="seconds") if unix else None
+
+
+def last_synced():
+    """When the USB drive last gave its list of clips, or None."""
+    return _iso(index.last_answer["drive"])
+
+
+async def sync(store, blink):
+    """Look for new clips now, because somebody asked. A full refresh would
+    not do: blinkpy skips one that follows another within 30 seconds."""
+    if blink is None:
+        raise ClipServiceError(409, "This server is not signed in to Blink.")
+    began = time.time()
+    before = {str(rec["id"]) for rec in store.all_clips()}
+    try:
+        await index.check_new_clips(blink, store)
+    except Exception as exc:  # noqa: BLE001 - Blink or the drive, said below
+        log.warning("sync: could not check for new clips: %s", exc)
+    # Only a list from the drive counts, not that the question was asked.
+    if (index.last_answer["drive"] or 0) < began:
+        raise ClipServiceError(502, "The USB drive didn't answer")
+    new = sum(str(rec["id"]) not in before for rec in store.all_clips())
+    return {"new": new, "last_synced": last_synced()}
 
 
 def cached_clip_ids(store):

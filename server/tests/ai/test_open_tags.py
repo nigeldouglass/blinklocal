@@ -398,6 +398,10 @@ class UserTagTests(TmpDataTestCase):
 class TagEndpointsTests(TmpDataTestCase):
     def setUp(self):
         super().setUp()
+        # The made-up tagger, which counts as an AI only when asked for.
+        asked = mock.patch.dict(os.environ, AI_MOCK="1")
+        asked.start()
+        self.addCleanup(asked.stop)
         app = FastAPI()
         register_account(app)
         app.include_router(ai_router)

@@ -111,7 +111,8 @@
   /* lib: { rows: the element the list is drawn in, clips(): every clip,
    * paint(): draw the list again }. */
   Select.bind = function (root, lib) {
-    var me = { on: false }, chosen = new Set(), shown = [], bar = null, busy = false;
+    var me = { on: false }, chosen = new Set(), shown = [], bar = null, busy = false, ai = true;
+    V.aiReady().then(function (on) { ai = on; });
     var blobs = {}, abort = null, button = root.querySelector("#selBtn");
 
     function list() { return lib.clips().filter(function (c) { return chosen.has(String(c.id)); }); }
@@ -191,8 +192,8 @@
         '<button class="linkb" data-all>All shown</button><button class="linkb" data-clearsel>Clear</button>' +
         '<button class="btn ic" data-endsel aria-label="Stop selecting">×</button></div>' +
         '<p class="muted" id="selNote" role="status" hidden></p>' +
-        '<div class="selacts' + (admin() ? " more" : "") + '">' + [["tag", "seltag", "Add tag"], ["untag", "seluntag", "Remove tag"], ["star", "star", "Favourite"],
-          ["share", "share", "Share"], ["down", "seldown", "Download"]].concat(admin() ? [["ask", "spark", "Ask AI"], ["gone", "selbin", "Delete"]] : []).map(function (b) {
+        '<div class="selacts' + (admin() ? ai ? " more" : " six" : "") + '">' + [["tag", "seltag", "Add tag"], ["untag", "seluntag", "Remove tag"], ["star", "star", "Favourite"],
+          ["share", "share", "Share"], ["down", "seldown", "Download"]].concat(admin() && ai ? [["ask", "spark", "Ask AI"]] : [], admin() ? [["gone", "selbin", "Delete"]] : []).map(function (b) {
           return '<button data-do="' + b[0] + '">' + icon(b[1]) + "<span>" + b[2] + "</span></button>";
         }).join("") + "</div>";
       root.appendChild(bar);

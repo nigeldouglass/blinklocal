@@ -1,6 +1,7 @@
 """The Timeline and Diary pages hang together with the Library: the
 switch, the menu entry that stays lit, and scripts that parse."""
 
+import json
 import shutil
 import subprocess
 import unittest
@@ -53,13 +54,55 @@ class LibraryPagesTests(unittest.TestCase):
 
     def test_choosing_clips_offers_the_ai_and_delete_to_admins(self):
         text = js("select.js")
-        self.assertIn('concat(admin() ? [["ask", "spark", "Ask AI"], '
-                      '["gone", "selbin", "Delete"]]', text)
+        self.assertIn('concat(admin() && ai ? [["ask", "spark", "Ask AI"]] : [], '
+                      'admin() ? [["gone", "selbin", "Delete"]] : [])', text)
+
+    def test_the_timeline_reaches_back_and_works_from_the_keyboard(self):
+        strip = js("timeline.js")
+        for part in ('data-move="', "stripscroll", "ArrowLeft:", "Home:"):
+            self.assertIn(part, strip)
+
+    def test_the_timeline_zooms_without_pinching_too(self):
+        strip = js("timeline.js")
+        for part in ("touchmove", '"wheel"', '"gesturechange"', '"Zoom in"',
+                     '"Zoom out"', "/^[-+=_]$/"):
+            self.assertIn(part, strip)
+
+    def test_syncing_is_on_home_and_the_library(self):
+        self.assertIn("Sync.button()", js("app.js"))
+        self.assertIn("Sync.button(true)", js("views.js"))
+        sync = js("sync.js")
+        self.assertIn("API.syncClips()", sync)
+        # A browser tab keeps pulling down for itself.
+        self.assertIn("window.HomeScreen.open()", sync)
+
+    def test_ask_ai_waits_for_an_ai(self):
+        self.assertIn("V.aiReady()", js("select.js") + js("views.js"))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_next_step_of_signing_in_to_blink(self):
+        cases = [
+            ({"state": "logged_in"}, ""),
+            ({"state": "needs_otp", "pending_otp": True}, "code"),
+            ({"state": "needs_otp", "pending_otp": False}, "again"),
+            ({"state": "logged_out", "details_needed": True}, "details"),
+            ({"state": "error", "credentials_rejected": True}, "details"),
+            ({"state": "error"}, "again"),
+        ]
+        script = ("global.window = {Views: {}};"
+                  + js("blinksignin.js")
+                  + ";console.log(JSON.stringify(%s.map(window.BlinkSignIn.step)))"
+                  % json.dumps([c[0] for c in cases]))
+        ran = subprocess.run(["node", "-e", script], capture_output=True,
+                             text=True, timeout=30)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual(json.loads(ran.stdout), [c[1] for c in cases])
 
     def test_scripts_load_before_the_shell_and_parse(self):
         page = (STATIC / "index.html").read_text(encoding="utf-8")
         for name in ("dates.js", "timeline.js", "diary.js", "sendfiles.js",
-                     "select.js", "highlights.js"):
+                     "select.js", "highlights.js", "sync.js",
+                     "blinksignin.js"):
             self.assertLess(page.index("js/" + name), page.index("js/app.js"))
             if shutil.which("node"):
                 done = subprocess.run(["node", "--check", str(STATIC / "js" / name)],

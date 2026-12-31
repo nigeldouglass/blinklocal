@@ -16,12 +16,10 @@ returning malformed, leaving the clip for the backfill button.
 Toggle: data/ai/settings.json, "auto_tag_new_clips" (default true),
 set from the AI tagging settings screen. With no AI server configured
 the effective mode is the mock dry-run, which only writes fake
-metadata, so nothing is tagged automatically in that case; the
-backfill button still tags on demand.
+metadata, so nothing is tagged in that case.
 """
 
 import logging
-import os
 import threading
 import time
 
@@ -43,10 +41,6 @@ _lock = threading.Lock()
 _inflight = set()
 
 
-def _ai_mock_env():
-    return os.environ.get("AI_MOCK", "").strip().lower() in ("1", "true", "yes")
-
-
 def schedule(clip_store, record, on_tagged=None):
     """Queue AI tagging for a clip that just finished downloading.
 
@@ -60,7 +54,7 @@ def schedule(clip_store, record, on_tagged=None):
         settings = store.load_settings()
         if not settings.get("auto_tag_new_clips", True):
             return
-        if service.effective_mode(settings) == "mock" and not _ai_mock_env():
+        if not service.is_set_up(settings):
             # Nothing configured: the mock dry-run would write made-up
             # tags. Leave the clip untagged for the backfill button.
             return
