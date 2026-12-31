@@ -15,7 +15,7 @@ import time
 
 from . import capture, settings_store
 
-log = logging.getLogger("blinkapp.camthumbs.scheduler")
+log = logging.getLogger("blinklocal.camthumbs.scheduler")
 
 
 def due(settings, now, last_run):

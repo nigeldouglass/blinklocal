@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 
@@ -210,6 +211,12 @@ class TestStore(AccountTestCase):
 
 
 # --- sessions -----------------------------------------------------------------------
+
+    def test_a_very_long_email_is_refused_at_once(self):
+        started = time.monotonic()
+        with self.assertRaises(ValueError):
+            store.create_user("!@!." + "!." * 50000 + "@", "longenough1")
+        self.assertLess(time.monotonic() - started, 1)
 
 
 class TestSessions(AccountTestCase):

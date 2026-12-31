@@ -16,7 +16,7 @@ import threading
 
 from . import plan, store
 
-log = logging.getLogger("blinkapp.photos")
+log = logging.getLogger("blinklocal.photos")
 
 KEEP_DAYS = (30, 90, 180, 365, 730, 0)
 CAMERA = {"every": "off", "at": "12:00", "from": "", "to": "", "since": None}

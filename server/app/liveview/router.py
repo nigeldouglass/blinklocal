@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from .manager import LiveViewError
 
-log = logging.getLogger("blinkapp.liveview")
+log = logging.getLogger("blinklocal.liveview")
 
 
 class StartBody(BaseModel):

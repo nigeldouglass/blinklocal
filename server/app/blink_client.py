@@ -19,6 +19,7 @@ import time
 
 from typing import Any
 
+import aiohttp
 from blinkpy.auth import Auth, BlinkTwoFARequiredError
 from blinkpy.blinkpy import Blink
 from blinkpy.helpers import util
@@ -94,6 +95,8 @@ class BlinkSession:
         self.error: str | None = None
         self.credentials_rejected = False
         self.rate_limited = False
+        # The last sign-in never got as far as Blink: no internet, say.
+        self.unreachable = False
 
     # -- failure record: keeps restarts from renewing Blink's cooldown --
 
@@ -283,6 +286,7 @@ class BlinkSession:
             log.info("startup login skipped: %s", self.error)
             return False
 
+        self.unreachable = False
         blink = None
         if blink is None:
             self._pending = None
@@ -331,6 +335,17 @@ class BlinkSession:
                 "then enter it below."
             )
             log.info("one-time code required")
+            return False
+        except (aiohttp.ClientConnectionError, TimeoutError, OSError) as exc:
+            # Not recorded as a failure: Blink never saw it, so there is no
+            # limit to respect.
+            log.warning("Blink can't be reached: %s", exc)
+            self.state, self.blink, self.unreachable = "error", None, True
+            self.error = ("Blink can't be reached. Check this server's internet "
+                          "connection. The app tries again every minute.")
+            session = getattr(blink.auth, "session", None)
+            if session is not None:
+                await session.close()
             return False
         finally:
             for name in ("blinkpy.api", "blinkpy.auth", "blinkpy.blinkpy"):

@@ -20,7 +20,7 @@ from .. import blink_client, blinkloop
 from ..clips import settings as clip_settings
 from ..clips import thumbnails, transcode
 
-log = logging.getLogger("blinkapp.liveview")
+log = logging.getLogger("blinklocal.liveview")
 
 # A stalled stream is force-stopped after this long without a payload.
 STALL_TIMEOUT_S = 90.0

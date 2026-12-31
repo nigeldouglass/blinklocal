@@ -18,7 +18,7 @@ from .. import blink_client
 from ..account import auth
 from . import capture, scheduler, settings_store
 
-log = logging.getLogger("blinkapp.camthumbs.router")
+log = logging.getLogger("blinklocal.camthumbs.router")
 
 
 def _err(status, message):

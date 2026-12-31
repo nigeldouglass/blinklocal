@@ -15,7 +15,7 @@ from .. import camera_use
 from ..camthumbs import capture, settings_store as picture_settings
 from . import plan, settings_store, store as store_mod
 
-log = logging.getLogger("blinkapp.photos")
+log = logging.getLogger("blinklocal.photos")
 
 TICK_SECONDS = 20
 SPREAD = dt.timedelta(seconds=60)       # between waking two cameras

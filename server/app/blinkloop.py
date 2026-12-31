@@ -15,7 +15,7 @@ import asyncio
 import logging
 import threading
 
-log = logging.getLogger("blinkapp.blinkloop")
+log = logging.getLogger("blinklocal.blinkloop")
 
 _loop = None
 _lock = threading.Lock()

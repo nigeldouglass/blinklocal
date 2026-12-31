@@ -19,7 +19,7 @@ from . import router as router_mod
 from . import season, store as store_mod
 from .runner import Runner
 
-log = logging.getLogger("blinkapp.photos")
+log = logging.getLogger("blinklocal.photos")
 
 
 def register_photos(app, clip_store, live_manager=None):

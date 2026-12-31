@@ -92,6 +92,36 @@ class TestBlinkClient(unittest.TestCase):
         rec = self._record()
         self.assertTrue(rec["rate_limited"])
 
+    def test_no_internet_is_reported_and_tried_again(self):
+        import aiohttp
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from app import main
+
+        self._stub_blink(ok=True)
+        answers = [aiohttp.ClientConnectionError("no network"), TimeoutError(), True]
+
+        async def start(_self):
+            got = answers.pop(0)
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+        self.bc.Blink.start = start
+        session = self.bc.BlinkSession()
+        self.assertFalse(asyncio.run(session.login(startup=True)))
+        self.assertTrue(session.unreachable)
+        self.assertIn("can't be reached", session.error)
+        self.assertIsNone(self._record())       # no pause: Blink never saw it
+
+        app = SimpleNamespace(state=SimpleNamespace(blink=None))
+        with mock.patch.object(main, "session", session):
+            asyncio.run(asyncio.wait_for(main._until_blink_answers(app, wait=0), 10))
+        self.assertEqual((session.state, answers), ("logged_in", []))
+        self.assertIs(app.state.blink, session.blink)
+        self.assertIsNotNone(app.state.blink)
+
     def test_startup_login_skipped_while_cooldown_fresh(self):
         self._stub_blink(log_line="OAuth signin failed: status=401 body=")
         session = self.bc.BlinkSession()

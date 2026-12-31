@@ -17,6 +17,7 @@ The integration point. Everything built so far is wired here:
 Auth is fail-closed: once any app user exists, /api routes need a signed-in user and Blink sign-in/out is admin-only (see account/auth.py).
 """
 
+import asyncio
 import functools
 import hashlib
 import logging
@@ -66,6 +67,18 @@ from . import tls
 log = logging.getLogger("blinklocal")
 
 APP_DIR = Path(__file__).resolve().parent
+
+
+async def _until_blink_answers(app: FastAPI, wait: float = 60) -> None:
+    """The app starts without the internet; this signs in once it is back."""
+    while session.unreachable:
+        await asyncio.sleep(wait)
+        if session.unreachable:     # nobody pressed Sign in meanwhile
+            try:
+                await session.login(startup=True)
+            except Exception:  # noqa: BLE001 - try again next time
+                log.exception("signing in to Blink failed")
+            app.state.blink = session.blink
 
 
 @asynccontextmanager
@@ -127,10 +140,12 @@ async def lifespan(app: FastAPI):
     # Share button needs https:// to work on an iPhone. HTTP on 8090
     # keeps serving; this fails soft if the certs or port misbehave.
     app.state.https_server = tls.start_https_server(app, DATA_DIR)
+    retry = asyncio.create_task(_until_blink_answers(app))
     log.info("all modules registered (accounts, clips, recording, live view, ai, notifications, UI)")
 
     yield
 
+    retry.cancel()
     await notifications_poller.stop_poller()
     app.state.health.stop()
     app.state.arming.stop()

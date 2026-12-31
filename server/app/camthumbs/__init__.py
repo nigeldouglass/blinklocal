@@ -20,7 +20,7 @@ import threading
 from . import router as router_mod
 from . import scheduler
 
-log = logging.getLogger("blinkapp.camthumbs")
+log = logging.getLogger("blinklocal.camthumbs")
 
 
 def register(app, clip_store, live_manager=None):

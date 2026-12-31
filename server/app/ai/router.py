@@ -50,18 +50,15 @@ router.include_router(learn_api.router)
 
 
 class TagRequest(BaseModel):
+    """Never a file path: the server finds the clip's files from its id."""
     camera: Optional[str] = None
     timestamp: Optional[str] = None
-    clip_path: Optional[str] = None
-    thumbnail_path: Optional[str] = None
-    force_mock: bool = False
     # "thumbnail" or "full_clip"; default comes from the AI settings.
     frame_mode: Optional[str] = None
 
 
 class BackfillRequest(BaseModel):
     frame_mode: Optional[str] = None
-    clip_store: Optional[object] = None   # injection hook for tests
     # How many clips are in flight at once. Left out, the job uses the
     # download worker's concurrency (CLIPS_DOWNLOAD_CONCURRENCY, 1-4).
     workers: Optional[int] = None
@@ -219,8 +216,6 @@ def _clip_for(clip_id, req):
     known = (clip_store.get(clip_id) if clip_store else None) or {}
     clip = {"id": clip_id, "camera": req.camera or known.get("camera"),
             "timestamp": req.timestamp or known.get("timestamp")}
-    if req.clip_path:
-        clip["clip_path"] = req.clip_path
     return clip
 
 
@@ -239,8 +234,8 @@ def tag_clip(clip_id: str, req: Optional[TagRequest] = Body(default=None)):
     clip = _clip_for(clip_id, req)
     try:
         with gate.gated():
-            return service.tag_clip(clip, req.thumbnail_path,
-                                    req.force_mock, req.frame_mode)
+            return service.tag_clip(clip, None,
+                                    False, req.frame_mode)
     except service.TaggingError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
@@ -264,8 +259,8 @@ def refresh_clip(clip_id: str, req: Optional[TagRequest] = Body(default=None)):
     prior_summary = str(meta.get("summary") or "").strip() or None
     try:
         with gate.gated():
-            return service.tag_clip(clip, req.thumbnail_path,
-                                    req.force_mock, req.frame_mode,
+            return service.tag_clip(clip, None,
+                                    False, req.frame_mode,
                                     existing_tags=prior_tags,
                                     existing_summary=prior_summary)
     except service.TaggingError as exc:
@@ -307,7 +302,7 @@ def backfill_start(body: BackfillRequest = Body(default=None),
         raise HTTPException(
             status_code=400,
             detail=f"mode must be one of {', '.join(backfill.MODES)}")
-    clip_store = req.clip_store or _CLIP_STORE["store"]
+    clip_store = _CLIP_STORE["store"]
     if clip_store is None:
         # main.py wires only the router, so no ClipStore is set: fall
         # back to reading the index file straight from disk.

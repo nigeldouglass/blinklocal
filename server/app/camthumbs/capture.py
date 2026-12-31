@@ -26,7 +26,7 @@ import threading
 from .. import blink_client, blinkloop, camera_use, config
 from ..clips import settings as clip_settings
 
-log = logging.getLogger("blinkapp.camthumbs.capture")
+log = logging.getLogger("blinklocal.camthumbs.capture")
 
 THUMB_DIR = os.path.join(config.DATA_DIR, "camthumbs")
 META_FILE = os.path.join(config.DATA_DIR, "camthumbs.json")

@@ -26,7 +26,7 @@ import time
 from ..clips import settings as clip_settings
 from ..clips.moments import _own_folder, probe
 
-log = logging.getLogger("blinkapp.photos")
+log = logging.getLogger("blinklocal.photos")
 
 MIN_DAYS = 3
 MAX_SPAN = 800                  # days between the two dates

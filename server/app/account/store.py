@@ -29,6 +29,7 @@ ROLES = ("admin", "user")
 MIN_PASSWORD = 8
 MAX_PASSWORD = 128
 MAX_NAME = 60
+MAX_EMAIL = 254
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 _lock = threading.Lock()
@@ -105,7 +106,8 @@ def _validate_email(email: str) -> str:
     if not isinstance(email, str):
         raise ValueError("Email is required.")
     email = email.strip().lower()
-    if not _EMAIL_RE.match(email):
+    # The length goes first: the pattern is slow on a very long value.
+    if len(email) > MAX_EMAIL or not _EMAIL_RE.match(email):
         raise ValueError("Email is not a valid address.")
     return email
 

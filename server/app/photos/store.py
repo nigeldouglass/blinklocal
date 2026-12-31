@@ -30,7 +30,7 @@ from .. import config
 from ..clips import settings as clip_settings
 from ..health.checks import DISK_LOW_BYTES, DISK_LOW_SHARE
 
-log = logging.getLogger("blinkapp.photos")
+log = logging.getLogger("blinklocal.photos")
 
 UTC = dt.timezone.utc
 CAMERA_ID = re.compile(r"[A-Za-z0-9]{1,40}")
