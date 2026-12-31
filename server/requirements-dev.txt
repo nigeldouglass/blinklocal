@@ -1,0 +1,4 @@
+# To run the tests: everything the app needs, and the client FastAPI's
+# TestClient uses.
+-r requirements.txt
+httpx2==2.18.2

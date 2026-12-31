@@ -1,0 +1,17 @@
+# Secrets and personal data
+.env
+.env.*
+!.env.example
+data/
+data-*/
+ntfy/
+backups/
+*.pem
+*.key
+
+# Built or temporary
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+verify-lib-*.png

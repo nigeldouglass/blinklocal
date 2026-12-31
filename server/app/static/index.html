@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="app-version" content="__VERSION__">
+<meta name="theme-color" content="#0F1216">
+<title>BlinkLocal</title>
+<link rel="manifest" href="/static/manifest.webmanifest?v=__VERSION__">
+<link rel="icon" type="image/svg+xml" href="/static/icons/logo.svg?v=__VERSION__">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/icon-32.png?v=__VERSION__">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=__VERSION__">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="https-port" content="__HTTPS_PORT__">
+<meta name="ca-name" content="__CA_NAME__">
+<meta name="apple-mobile-web-app-title" content="BlinkLocal">
+<script>try { document.documentElement.dataset.theme = localStorage.getItem("blinkTheme") === "light" ? "light" : "dark"; } catch (e) {}</script>
+<link rel="stylesheet" href="/static/css/style.css?v=__VERSION__">
+</head>
+<body>
+
+<!-- wide screens: the menu down the side. Links are drawn by app.js. -->
+<aside class="side" id="side">
+  <div class="brand"><img src="/static/icons/logo.svg?v=__VERSION__" alt="" width="32" height="32">BlinkLocal</div>
+  <nav aria-label="Main"></nav>
+  <footer id="sideStatus"></footer>
+</aside>
+
+<div id="notices"></div>
+
+<!-- screens are drawn here by app.js, views.js and settings.js -->
+<main class="main" id="main" tabindex="-1"></main>
+
+<!-- phones: the menu along the bottom -->
+<nav class="tabs" id="tabs" aria-label="Main"></nav>
+
+<div id="toasts" role="status" aria-live="polite"></div>
+
+<script src="/static/js/api.js?v=__VERSION__"></script>
+<script src="/static/js/dates.js?v=__VERSION__"></script>
+<script src="/static/js/livesound.js?v=__VERSION__"></script>
+<script src="/static/js/views.js?v=__VERSION__"></script>
+<script src="/static/js/keep.js?v=__VERSION__"></script>
+<script src="/static/js/sendfiles.js?v=__VERSION__"></script>
+<script src="/static/js/select.js?v=__VERSION__"></script>
+<script src="/static/js/similar.js?v=__VERSION__"></script>
+<script src="/static/js/timeline.js?v=__VERSION__"></script>
+<script src="/static/js/diary.js?v=__VERSION__"></script>
+<script src="/static/js/moments.js?v=__VERSION__"></script>
+<script src="/static/js/settings.js?v=__VERSION__"></script>
+<script src="/static/js/people.js?v=__VERSION__"></script>
+<script src="/static/js/homescreen.js?v=__VERSION__"></script>
+<script src="/static/js/highlights.js?v=__VERSION__"></script>
+<script src="/static/js/health.js?v=__VERSION__"></script>
+<script src="/static/js/wasted.js?v=__VERSION__"></script>
+<script src="/static/js/backup.js?v=__VERSION__"></script>
+<script src="/static/js/autobackup.js?v=__VERSION__"></script>
+<script src="/static/js/learned.js?v=__VERSION__"></script>
+<script src="/static/js/blinkdevice.js?v=__VERSION__"></script>
+<script src="/static/js/arming.js?v=__VERSION__"></script>
+<script src="/static/js/homeassistant.js?v=__VERSION__"></script>
+<script src="/static/js/alertrules.js?v=__VERSION__"></script>
+<script src="/static/js/photos.js?v=__VERSION__"></script>
+<script src="/static/js/applehome.js?v=__VERSION__"></script>
+<script src="/static/js/help.js?v=__VERSION__"></script>
+<script src="/static/js/app.js?v=__VERSION__"></script>
+</body>
+</html>

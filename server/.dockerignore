@@ -1,0 +1,13 @@
+# Build context is ./server (see docker-compose.yml `build: ./server`).
+# Never bake local state or secrets into the image.
+.venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.DS_Store
+.env
+.env.*
+data/
+spike/
+tests/
+requirements-dev.txt

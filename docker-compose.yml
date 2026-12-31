@@ -1,0 +1,97 @@
+services:
+  webapp:
+    build: ./server
+    container_name: blinklocal
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      # Quiet hours, schedules and Today / Yesterday use this time zone.
+      TZ: "${TZ:-UTC}"
+      # Addresses on the leaf certificate (iOS share sheet needs https).
+      BLINK_TLS_IPS: "${SERVER_IP:-127.0.0.1},127.0.0.1"
+      # What phones use to reach ntfy, shown on the Phone set-up page. It
+      # must be the same as NTFY_BASE_URL below.
+      NTFY_PUBLIC_URL: "${NTFY_PUBLIC_URL:-http://${SERVER_IP:-127.0.0.1}:${NTFY_PORT:-8091}}"
+      # Where an alert opens a clip, until the app has seen which address
+      # a person uses for it.
+      APP_URL: "${APP_URL:-http://${SERVER_IP:-127.0.0.1}:${WEBAPP_PORT:-8090}}"
+      # The ports as seen from outside, so the app can link to them.
+      WEBAPP_HTTPS_PORT: "${WEBAPP_HTTPS_PORT:-9443}"
+      NTFY_PORT: "${NTFY_PORT:-8091}"
+    # Runs as the image default (root). Docker Desktop's virtiofs bind mounts
+    # check permissions as the Mac user running Docker, and files a non-root
+    # container user writes land owned by a uid that does not exist on the Mac
+    # (e.g. 1000), sealing them off from the app itself. Root-run containers
+    # write as the Mac user instead, so the app's 0600/0700 files stay
+    # readable. Do not add `user:` here while ./data is a bind mount.
+    volumes:
+      - "${DATA_FOLDER:-./data}:/data"
+      # Automatic backups, when "a folder on the server" is chosen. A NAS
+      # doesn't need this: its address is set in the app. If this is a
+      # drive that isn't connected, Docker may refuse to start the app.
+      - "${BACKUP_FOLDER:-./backups}:/backups"
+    # Loopback by default; set WEBAPP_BIND=0.0.0.0 in .env only if the
+    # web UI must be reached from other machines on the LAN. The first port
+    # is the one on this computer; the second, inside Docker, stays as it is.
+    ports:
+      - "${WEBAPP_BIND:-127.0.0.1}:${WEBAPP_PORT:-8090}:8090"
+      # https, which the iOS share sheet needs.
+      - "${WEBAPP_BIND:-127.0.0.1}:${WEBAPP_HTTPS_PORT:-9443}:8443"
+    depends_on:
+      ntfy:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  ntfy:
+    image: binwiederhier/ntfy:v2.39.0
+    container_name: blinklocal-ntfy
+    environment:
+      NTFY_AUTH_DEFAULT_ACCESS: deny
+      NTFY_AUTH_FILE: /var/lib/ntfy/user.db
+      NTFY_USER: "${NTFY_USER:?NTFY_USER is required in .env}"
+      NTFY_PASSWORD: "${NTFY_PASSWORD:?NTFY_PASSWORD is required in .env}"
+      # Phones download alert pictures from this address.
+      NTFY_BASE_URL: "${NTFY_PUBLIC_URL:-http://${SERVER_IP:-127.0.0.1}:${NTFY_PORT:-8091}}"
+      # Kept on disk, so an alert sent while ntfy restarts or a phone is
+      # out of the house still arrives. Deleted after 12 hours.
+      NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
+      NTFY_CACHE_DURATION: 12h
+      # Alert pictures. A picture's address is long and random but needs
+      # no sign-in, so they are kept small, few and for a short time.
+      NTFY_ATTACHMENT_CACHE_DIR: /var/lib/ntfy/attachments
+      NTFY_ATTACHMENT_FILE_SIZE_LIMIT: 2M
+      NTFY_ATTACHMENT_TOTAL_SIZE_LIMIT: 200M
+      NTFY_ATTACHMENT_EXPIRY_DURATION: 12h
+      # Docker Desktop shows ntfy every phone under one address, so the
+      # limits meant for one visitor are shared by the whole family.
+      NTFY_VISITOR_SUBSCRIPTION_LIMIT: 100
+      NTFY_VISITOR_REQUEST_LIMIT_BURST: 300
+      # Off unless NTFY_UPSTREAM=https://ntfy.sh is set in .env. Instant
+      # alerts on iPhone need it: for each alert, ntfy then sends a
+      # message number and a scrambled (hashed) topic name to ntfy.sh,
+      # which wakes the phone through Apple. No words and no pictures.
+      NTFY_UPSTREAM_BASE_URL: "${NTFY_UPSTREAM:-}"
+    # Create the admin user on first start (the auth file only exists once
+    # the server has run), then start the server for real. The password is
+    # passed via the NTFY_PASSWORD environment variable, never as an
+    # argument visible in `ps`.
+    entrypoint: ["sh", "-c", "mkdir -p /var/lib/ntfy; ntfy serve & SRV=$$!; for i in $$(seq 1 20); do NTFY_PASSWORD=\"$$NTFY_PASSWORD\" ntfy user add --ignore-exists --role=admin \"$$NTFY_USER\" --auth-file /var/lib/ntfy/user.db 2>/dev/null && break; sleep 1; done; kill $$SRV 2>/dev/null; wait $$SRV 2>/dev/null; exec ntfy serve"]
+    volumes:
+      - "${NTFY_FOLDER:-./ntfy}:/var/lib/ntfy"
+    # Loopback by default. Phones need NTFY_BIND=0.0.0.0 in .env, or this
+    # computer's own home network address.
+    ports:
+      - "${NTFY_BIND:-127.0.0.1}:${NTFY_PORT:-8091}:80"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped

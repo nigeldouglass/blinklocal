@@ -1,0 +1,8 @@
+fastapi==0.169.1
+uvicorn[standard]==0.58.0
+blinkpy==0.27.0
+# Used directly by app.clips (loop);
+# blinkpy already requires it, declared here so the dependency is explicit.
+aiohttp==3.14.5
+# Automatic backups to a shared folder (app.autobackup).
+smbprotocol==1.18.0

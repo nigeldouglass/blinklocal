@@ -1,0 +1,18 @@
+{
+  "name": "blink-apple-home",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shows this app's cameras in Apple Home. Runs on any always-on computer at home.",
+  "type": "module",
+  "main": "src/main.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@homebridge/hap-nodejs": "2.3.1"
+  }
+}

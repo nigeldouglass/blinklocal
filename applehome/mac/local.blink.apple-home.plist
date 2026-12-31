@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- A template: install.sh fills in the names in capitals. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.blink.apple-home</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@NODE@</string>
+    <string>@FOLDER@/src/main.js</string>
+    <string>--quiet</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>BLINK_APPLE_HOME_STATE</key><string>@STATE@</string>
+    <key>BLINK_APPLE_HOME_FFMPEG</key><string>@FFMPEG@</string>
+  </dict>
+  <key>WorkingDirectory</key><string>@FOLDER@</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <key>ExitTimeOut</key><integer>15</integer>
+  <!-- Without this macOS slows it down, and live view stutters. -->
+  <key>ProcessType</key><string>Interactive</string>
+  <!-- Only if it can't start at all. Its own log is in the state folder. -->
+  <key>StandardErrorPath</key><string>@STATE@/logs/start-errors.log</string>
+</dict>
+</plist>

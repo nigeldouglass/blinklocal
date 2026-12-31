@@ -1,0 +1,28 @@
+# The Apple Home bridge on a Linux computer. Separate from the app's own
+# compose file: it can run on another computer. docker.sh writes .env.
+name: blink-apple-home
+services:
+  bridge:
+    build: .
+    image: blink-apple-home:local
+    pull_policy: never
+    container_name: blink-apple-home
+    # Apple Home finds accessories by multicast, which only reaches a
+    # container that shares the computer's own network. Docker Desktop on
+    # a Mac can't do this: use mac/install.sh there.
+    network_mode: host
+    # Whoever owns the state folder, never root.
+    user: "${BRIDGE_UID:?run ./docker.sh setup first}:${BRIDGE_GID:?run ./docker.sh setup first}"
+    volumes:
+      - "${BRIDGE_STATE:?run ./docker.sh setup first}:/state"
+    environment:
+      BLINK_APPLE_HOME_LOCAL_ONLY: "${BLINK_APPLE_HOME_LOCAL_ONLY:-}"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    stop_grace_period: 15s
+    restart: unless-stopped
+    logging:
+      options: {max-size: 1m, max-file: "3"}

@@ -1,0 +1,31 @@
+# A template: install.sh fills in the names in capitals.
+[Unit]
+Description=Blink cameras in Apple Home
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=blink-apple-home
+Group=blink-apple-home
+Environment=BLINK_APPLE_HOME_STATE=/var/lib/blink-apple-home
+Environment=BLINK_APPLE_HOME_FFMPEG=@FFMPEG@
+WorkingDirectory=/opt/blink-apple-home
+ExecStart=@NODE@ /opt/blink-apple-home/src/main.js --quiet
+Restart=always
+RestartSec=15
+TimeoutStopSec=15
+UMask=0077
+StateDirectory=blink-apple-home
+StateDirectoryMode=0700
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target
