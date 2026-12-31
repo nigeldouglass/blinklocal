@@ -355,6 +355,10 @@ html[data-theme=light]{color-scheme:light}
 #momHold{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .momwhen{position:absolute;right:10px;top:10px;padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.6);color:#fff;font-size:13px;font-weight:600}
 .momwhen:empty{display:none}
+.momways{margin-top:12px}
+.gapline .fld{display:inline-block;padding:0 10px;margin:0 4px}
+.momways button{min-height:44px}
+.momways button:disabled{opacity:.55}
 .mombig{position:absolute;inset:0;margin:auto;width:68px;height:68px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center}
 .mombig[hidden]{display:none}
 .mombig .i{width:32px;height:32px}

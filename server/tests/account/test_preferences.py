@@ -34,7 +34,7 @@ class PreferencesTests(unittest.TestCase):
     def test_moments_is_on_until_turned_off_and_only_for_that_person(self):
         self.assertTrue(self.moments("one"))
         reply = self.client("one").put("/api/auth/preferences", json={"moments": False})
-        self.assertEqual((reply.status_code, reply.json()), (200, {"moments": False}))
+        self.assertEqual((reply.status_code, reply.json()), (200, {"moments": False, "moments_cameras": True, "moments_gap": 45}))
         self.assertFalse(self.moments("one"))
         self.assertTrue(self.moments("two"))
 
@@ -42,6 +42,9 @@ class PreferencesTests(unittest.TestCase):
         one = self.client("one")
         self.assertEqual(one.put("/api/auth/preferences", json={"role": True}).status_code, 400)
         self.assertEqual(one.put("/api/auth/preferences", json={"moments": "no"}).status_code, 400)
+        for gap in (True, 44, "45", 45.0, None):
+            self.assertEqual(one.put("/api/auth/preferences", json={"moments_gap": gap}).status_code, 400, gap)
+        self.assertEqual(one.put("/api/auth/preferences", json={"moments_gap": 120}).json()["moments_gap"], 120)
         self.assertEqual(TestClient(self.app).put(
             "/api/auth/preferences", json={"moments": False}).status_code, 401)
 

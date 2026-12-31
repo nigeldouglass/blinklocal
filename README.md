@@ -57,7 +57,7 @@ The pictures use demo data, with plain colours in place of camera pictures.
 **Clips**
 
 - A library of every clip, searched by word, camera, tag or date, with favourites and a timeline for each camera.
-- Clips from one camera a few minutes apart are shown and played as one Moment.
+- Clips recorded close together, by one camera or several, are shown and played as one Moment. The gap is 45 seconds unless you change it. Share it as one video or as one per camera.
 - Tag, share, download or delete several clips at once.
 - AI tags and a one-sentence description for each clip, from a model at home or an online one. Optional.
 - A diary of animal visits, with times and trends.

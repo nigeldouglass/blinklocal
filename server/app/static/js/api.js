@@ -545,8 +545,8 @@
 
   /* ---- a whole moment as one video (moments.js) ---- */
   API.saveBlob = saveBlob;
-  API.startMomentShare = function (ids, prepare) {
-    return send("POST", "/api/moments/share", { ids: ids, prepare: !!prepare });
+  API.startMomentShare = function (ids, prepare, perCamera) {
+    return send("POST", "/api/moments/share", { ids: ids, prepare: !!prepare, per_camera: !!perCamera });
   };
   API.momentShare = function (job) {
     return get("/api/moments/share/" + encodeURIComponent(job));
@@ -555,8 +555,8 @@
     return fetch(url("/api/moments/share/" + encodeURIComponent(job)), { method: "DELETE", keepalive: true })
       .catch(function () { /* the server stops by itself soon after */ });
   };
-  API.momentShareFile = async function (job) {
-    var r = await fetch(url("/api/moments/share/" + encodeURIComponent(job) + "/file"));
+  API.momentShareFile = async function (job, n) {
+    var r = await fetch(url("/api/moments/share/" + encodeURIComponent(job) + "/file?n=" + (n || 0)));
     if (!r.ok) throw new Error("The joined video could not be fetched. Try again.");
     return r.blob();
   };

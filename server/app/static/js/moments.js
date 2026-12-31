@@ -1,5 +1,6 @@
 /* ============================================================
- * moments.js - "Share moment": a group of clips as one video.
+ * moments.js - "Share moment": a group of clips as one video,
+ * or as one for each camera in it.
  *
  * The server joins the clips when asked and deletes the joined file
  * soon afterwards. iOS only opens its share sheet inside a tap, so
@@ -15,9 +16,10 @@
   var POLL_MS = 1000, AHEAD_BYTES = 40 * 1024 * 1024;
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-  /* button and note are on the moment page; ids are its clips. */
-  M.share = function (button, note, ids, meta) {
-    var blob = null, busy = false, job = null, ready = null;
+  /* button and note are on the moment page; ids are its clips. ways holds
+   * the choice of one video or one per camera, when there are several. */
+  M.share = function (button, note, ways, ids, meta) {
+    var made = {}, each = false, busy = false, job = null;   /* made[each] = { files, st } */
     function here() { return button.isConnected; }
     function say(text) { note.textContent = text || ""; note.hidden = !text; }
     function face(text) { button.innerHTML = V().icon("share") + text; }
@@ -25,9 +27,9 @@
 
     /* Ask, then follow the job. Resolves with the finished job, or null
      * when the page has gone or (ahead of a tap) it would not be quick. */
-    async function make(ahead) {
+    async function make(ahead, mode) {
       for (var tries = 0; tries < 3; tries++) {
-        var st = await API.startMomentShare(ids, ahead), missed = 0, mine = st.id;
+        var st = await API.startMomentShare(ids, ahead, mode), missed = 0, mine = st.id;
         job = mine;       /* a tap can replace the one made ahead of it */
         while (st.state === "working") {
           if (!here()) { if (job === mine) drop(); return null; }
@@ -53,7 +55,7 @@
 
     function send() {
       return navigator.share({
-        files: [new File([blob], meta.filename, { type: "video/mp4" })],
+        files: made[each].files,
         title: meta.title
       });
     }
@@ -61,67 +63,93 @@
       if (e && e.name === "AbortError") return;          /* closed the sheet */
       if (e && e.name === "NotAllowedError") {           /* the tap is too old */
         face("Share now");
-        say("The video is ready. Press Share now.");
+        say(videos() + (made[each].files.length === 1 ? " is" : " are") + " ready. Press Share now.");
         return;
       }
       if (e && e.name === "TypeError") { save(); return; }   /* can't share files */
       UI.toast((e && e.message) || "The moment could not be shared", "bad");
     }
+    function videos() { var n = made[each].files.length; return n === 1 ? "The video" : "The " + n + " videos"; }
+    /* A browser may drop downloads that start at the same instant. */
     function save() {
-      API.saveBlob(blob, meta.filename);
-      if (window.isSecureContext) UI.toast("Video saved. This browser has no share menu.", "ok");
-      else UI.toast("Video saved. iOS only shares from the secure address: " + API.httpsOrigin(), "bad");
+      made[each].files.forEach(function (f, i) { setTimeout(function () { API.saveBlob(f, f.name); }, i * 700); });
+      if (window.isSecureContext) UI.toast(videos() + " downloaded instead. This browser has no share menu.", "ok");
+      else UI.toast(videos() + " downloaded instead. iOS only shares from the secure address: " + API.httpsOrigin(), "bad");
     }
     /* Nothing is awaited before navigator.share, see above. */
     function give() {
       if (!navigator.share) { save(); return; }
       var p;
       try { p = send(); } catch (e) { failed(e); return; }
-      p.then(function () { face("Share moment"); say(leftOut(ready)); }, failed);
+      p.then(function () { face("Share moment"); say(leftOut(made[each].st)); }, failed);
     }
 
     button.addEventListener("click", async function () {
       if (busy) return;
       if (API.isMockVideo()) { UI.toast("Demo mode has no video to share"); return; }
-      if (blob) { give(); return; }
+      if (made[each]) { give(); return; }
       busy = true;
       button.disabled = true;
+      lock(true);
       face("Preparing…");
       var ok = false;
       try {
-        ready = await make(false);
-        if (!ready || !here()) return;
-        say("Copying the video to this device…");
-        blob = await API.momentShareFile(ready.id);
+        var st = await make(false, each);
+        if (!st || !here()) return;
+        say("Copying " + (st.files.length === 1 ? "the video" : st.files.length + " videos") + " to this device…");
+        var files = await fetchAll(st);
         ok = here();
-        if (!ok) blob = null;
+        if (ok) made[each] = { files: files, st: st };
       } catch (e) {
         if (here()) { say(""); UI.toast(e.message || "The moment could not be shared", "bad"); }
       } finally {
         busy = false;
         button.disabled = false;
+        lock(false);
         face("Share moment");
       }
-      if (ok) { say(leftOut(ready)); give(); }
+      if (ok) { say(leftOut(made[each].st)); give(); }
+    });
+
+    async function fetchAll(st) {
+      var files = [];
+      for (var n = 0; n < st.files.length; n++) {
+        files.push(new File([await API.momentShareFile(st.id, n)], st.files[n].name, { type: "video/mp4" }));
+      }
+      return files;
+    }
+    function lock(on) { if (ways) ways.querySelectorAll("button").forEach(function (b) { b.disabled = on; }); }
+    if (ways) ways.addEventListener("click", function (ev) {
+      var b = ev.target.closest("[data-each]");
+      if (!b || busy || (b.getAttribute("data-each") === "1") === each) return;
+      each = !each;
+      ways.querySelectorAll("[data-each]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      drop();
+      face("Share moment");
+      say(made[each] ? leftOut(made[each].st) : "");
+      ahead();
     });
 
     window.addEventListener("hashchange", function leave() {
       window.removeEventListener("hashchange", leave);
-      blob = null;
+      made = {};
       drop();
     });
 
     /* Ahead of the tap. Any failure is silent: the tap tries again. */
-    (async function () {
+    async function ahead() {
+      var mode = each;
+      function moot() { return !here() || busy || mode !== each || made[mode]; }
       if (API.isMockVideo() || !meta.allHere) return;
       await wait(1500);                       /* not for a page passed by */
-      if (!here() || busy) return;
+      if (moot()) return;
       try {
-        var st = await make(true);
-        if (!st || busy || !here() || st.size > AHEAD_BYTES) return;
-        var b = await API.momentShareFile(st.id);
-        if (here() && !blob) { blob = b; ready = st; if (!busy) say(leftOut(st)); }
+        var st = await make(true, mode);
+        if (!st || moot() || st.size > AHEAD_BYTES) return;
+        var files = await fetchAll(st);
+        if (!moot()) { made[mode] = { files: files, st: st }; say(leftOut(st)); }
       } catch (e) { /* as above */ }
-    })();
+    }
+    ahead();
   };
 })();

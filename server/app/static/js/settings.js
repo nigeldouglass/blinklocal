@@ -541,11 +541,29 @@
     return typeof f === "string" ? f : (f && ((f.id ? "clip " + f.id + ": " : "") + (f.error || f.clip_id || ""))) || "no reason given";
   }
 
+  var GAPS = [[15, "15 seconds"], [30, "30 seconds"], [45, "45 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"], [600, "10 minutes"]];
   async function moments(body) {
-    body.innerHTML = card(swRow("momOn", V.momentsOn(), "Play grouped clips as one video", "Clips from one camera, close together, play one after another. If this is off, a group opens as a list of clips.")) + SAVES +
-      '<p class="muted">Clips up to five minutes apart are grouped. They are only joined while you watch or share them, so nothing extra is kept. This is your own setting and doesn\'t change it for anyone else.</p>';
+    function keep(saved) { var u = UI.user(); u.preferences = Object.assign({}, u.preferences, saved); }
+    body.innerHTML = card(swRow("momOn", V.momentsOn(), "Play grouped clips as one video", "Clips close together play one after another. If this is off, a group opens as a list of clips.") +
+      swRow("momCams", V.acrossOn(), "Group clips from different cameras", "Clips from every camera around the same time are grouped together. If this is off, each camera has its own groups.") +
+      '<div class="row gapline"><div><b>Group clips up to ' + select("momGap", "How far apart grouped clips can be", GAPS, V.momentGap()) + " apart</b><small>From the end of one clip to the start of the next.</small></div></div>") + SAVES +
+      '<p class="muted">Clips are only joined while you watch or share them, so nothing extra is kept. When you share a moment from several cameras, you can choose one video or one per camera. These are your own settings and don\'t change them for anyone else.</p>';
     onSwitch(body, "momOn", async function (on) {
-      UI.user().preferences = await API.savePreferences({ moments: on });
+      keep(await API.savePreferences({ moments: on }));
+    });
+    onSwitch(body, "momCams", async function (on) {
+      keep(await API.savePreferences({ moments_cameras: on }));
+      V.regroup();
+    });
+    body.querySelector("#momGap").addEventListener("change", async function () {
+      var el = this;
+      el.disabled = true;
+      try {
+        keep(await API.savePreferences({ moments_gap: Number(el.value) }));
+        V.regroup();
+        savedMark(body);
+      } catch (e) { el.value = V.momentGap(); UI.toast(e.message, "bad"); }
+      el.disabled = false;
     });
   }
 
@@ -884,7 +902,7 @@
     { id: "photos", group: "Cameras and clips", icon: "photos", admin: true, title: "Regular photos", text: "Photos at set times, kept by day", words: "schedule hourly daily timelapse season nest battery keep storage", draw: function (b) { return window.Photos.settings(b); } },
     { id: "saving", group: "Cameras and clips", icon: "save", title: "Saving clips", text: "Copy new clips to this server", words: "cache download space nas", draw: saving },
     { id: "clippics", group: "Cameras and clips", icon: "film", title: "Clip pictures", text: "The still shown for each clip", words: "thumbnail offset seconds movement motion", draw: clipPictures },
-    { id: "moments", group: "Cameras and clips", icon: "library", title: "Moments", text: "Play grouped clips as one video", words: "stitch join group combine", draw: moments },
+    { id: "moments", group: "Cameras and clips", icon: "library", title: "Moments", text: "Play grouped clips as one video", words: "stitch join group combine cameras together export", draw: moments },
     { id: "sharing", group: "Cameras and clips", icon: "share", title: "Copies for sharing", text: "Clips that play in Messages", words: "variant iphone send", draw: sharing },
     { id: "armschedule", group: "Cameras and clips", icon: "shield", title: "Arming schedule", text: "Arm and disarm at set times", words: "disarm motion detection weekly timer", draw: function (b) { return window.Arming.schedule(b); } },
     { id: "ai", group: "AI", icon: "spark", title: "Tags and summaries", text: "What the AI writes for each clip", words: "confidence model frames", draw: ai },

@@ -96,8 +96,11 @@ class ClipCardTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node not available")
 class GroupingTests(unittest.TestCase):
-    def groups(self, clips):
-        return run_js("V.groupClips(%s).map(r => r.map(c => c.id))" % json.dumps(clips))
+    WIDE = "window.UI = {user: () => ({preferences: {moments_gap: 300}})}, "
+    APART = WIDE.replace("300", "300, moments_cameras: false")
+
+    def groups(self, clips, before=WIDE):
+        return run_js("(%sV.groupClips(%s).map(r => r.map(c => c.id)))" % (before, json.dumps(clips)))
 
     def test_a_visit_is_one_row_whatever_each_clip_was_tagged(self):
         self.assertEqual(self.groups([
@@ -113,19 +116,47 @@ class GroupingTests(unittest.TestCase):
         self.assertEqual(self.groups([later, clip("b", [], first, duration=40)]), [["a"], ["b"]])
         self.assertEqual(self.groups([later, clip("b", [], first)]), [["a"], ["b"]])
 
-    def test_another_camera_in_between_does_not_split_a_visit(self):
-        self.assertEqual(self.groups([
-            clip("a", [], "2026-12-30T10:03:00+00:00"),
-            clip("b", [], "2026-12-30T10:02:00+00:00", camera="Shed"),
-            clip("c", [], "2026-12-30T10:01:00+00:00"),
-        ]), [["a", "c"], ["b"]])
+    def test_the_gap_is_45_seconds_until_it_is_changed(self):
+        def pair(at):
+            return [clip("a", [], f"2026-12-30T10:{at}+00:00"),
+                    clip("b", [], "2026-12-30T10:00:00+00:00", duration=10)]
+        self.assertEqual(self.groups(pair("00:55"), ""), [["a", "b"]])
+        self.assertEqual(self.groups(pair("00:56"), ""), [["a"], ["b"]])
+        self.assertEqual(self.groups(pair("00:56")), [["a", "b"]])
 
-    def test_live_recordings_and_other_days_stay_apart(self):
+    def test_the_gaps_offered_are_the_ones_the_server_takes(self):
+        from app.account import store
+        with open(os.path.join(STATIC, "js", "settings.js"), encoding="utf-8") as f:
+            offered = re.search(r"var GAPS = \[(.*)\];", f.read()).group(1)
+        self.assertEqual(tuple(map(int, re.findall(r"\[(\d+),", offered))), store.MOMENT_GAPS)
+
+    SEVERAL = [clip("a", [], "2026-12-30T10:03:00+00:00", camera="Drive"),
+               clip("b", [], "2026-12-30T10:02:00+00:00", camera="Shed"),
+               clip("c", [], "2026-12-30T10:01:00+00:00", camera="Drive ")]
+
+    def test_cameras_share_a_row_unless_the_person_keeps_them_apart(self):
+        self.assertEqual(self.groups(self.SEVERAL), [["a", "b", "c"]])
+        self.assertEqual(self.groups(self.SEVERAL, self.APART), [["a", "c"], ["b"]])
+
+    def test_a_row_names_its_cameras_the_first_to_see_something_leading(self):
+        self.assertIn("<b>Drive and Shed</b>", run_js("V.clipRow(%s)" % json.dumps(self.SEVERAL)))
+        many = [clip(c, [], "2026-12-30T10:00:00+00:00", camera=c) for c in "EDCBA"]
+        self.assertEqual(run_js("V.cameraNames(%s)" % json.dumps(many)), "A, B and 3 more")
+        self.assertEqual(run_js("V.cameraNames(%s)" % json.dumps(many[2:])), "A, B and C")
+
+    def test_a_visit_runs_past_midnight_and_says_so(self):
+        # The page shows local time, so midnight is written without a zone.
+        row = [clip("a", [], "2026-12-31T00:03:00"), clip("b", [], "2026-12-30T23:59:00")]
+        self.assertEqual(self.groups(row), [["a", "b"]])
+        html = run_js("V.clipRow(%s)" % json.dumps(row))
+        self.assertRegex(html, r"30 Dec 26 · 11:59 PM to 12:03 AM the next day|30 Dec 26 · 23:59 to 0?0:03 the next day")
+
+    def test_live_recordings_and_long_gaps_stay_apart(self):
         self.assertEqual(self.groups([
             clip("a", [], "2026-12-30T10:02:00"),
             clip("b", [], "2026-12-30T10:01:00", source="live"),
             clip("c", [], "2026-12-30T00:01:00"),
-            clip("d", [], "2026-12-29T23:59:00"),
+            clip("d", [], "2026-12-29T23:50:00"),
         ]), [["a"], ["b"], ["c"], ["d"]])
 
     def test_card_says_how_many_how_long_and_what_was_seen(self):

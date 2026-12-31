@@ -80,6 +80,41 @@ class MomentTests(unittest.TestCase):
                              capture_output=True, check=True).stdout[:9]
         self.assertEqual([max(range(3), key=lambda c: rgb[i + c]) for i in (0, 3, 6)], [0, 1, 2])
 
+    def test_several_cameras_as_one_video_or_one_each(self):
+        for cid, size, camera in (("1", "320x180", "House"), ("2", "640x360", "Shed"), ("3", "320x180", "House ")):
+            self.clip(cid, size=size)
+            self.store.update(cid, camera=camera)
+        st = self.finish(self.ask())
+        self.assertEqual([f["camera"] for f in st["files"]], [""], st)
+        self.assertTrue(st["files"][0]["name"].startswith("Cameras_2026-12-30T10_01"), st)
+        self.assertAlmostEqual(st["seconds"], 3, delta=0.5)
+
+        # Each camera's own clips match, so this needs no conversion.
+        st = self.finish(self.ask(prepare=True, per_camera=True))
+        self.assertEqual(st["state"], "ready", st)
+        self.assertEqual([f["camera"] for f in st["files"]], ["House", "Shed"])
+        self.assertEqual(sorted(os.listdir(moments._MOMENTS.get(st["id"]).dir)), ["moment-0.mp4", "moment-1.mp4"])
+        for n, (name, seconds, width) in enumerate((("House", 2, 320), ("Shed", 1, 640))):
+            self.assertAlmostEqual(st["files"][n]["seconds"], seconds, delta=0.4)
+            r = self.web.get(f"/api/moments/share/{st['id']}/file?n={n}")
+            self.assertIn(name + "_2026-12-30T10_0", r.headers["content-disposition"])
+            path = os.path.join(self.root, "out.mp4")
+            with open(path, "wb") as f:
+                f.write(r.content)
+            self.assertEqual(moments.probe(path)["width"], width)
+        for n in (2, -1):
+            self.assertEqual(self.web.get(f"/api/moments/share/{st['id']}/file?n={n}").status_code, 404)
+
+    def test_too_long_together_suggests_one_per_camera(self):
+        for cid, camera in (("1", "House"), ("2", "Shed"), ("3", "Gate")):
+            self.clip(cid)
+            self.store.update(cid, duration=600, camera=camera)
+        self.assertIn("Choose one video per camera", self.finish(self.ask())["error"])
+        self.store.update("2", duration=1500)
+        self.assertIn("The clips from Shed are 25 minutes long", self.finish(self.ask(per_camera=True))["error"])
+        self.store.update("2", duration=600)
+        self.assertEqual(self.finish(self.ask(per_camera=True))["state"], "ready")
+
     def test_other_sizes_no_sound_and_no_share_copy(self):
         self.clip("1", size="640x360")
         self.clip("2", sound=False)
@@ -88,7 +123,7 @@ class MomentTests(unittest.TestCase):
         st = self.finish(self.ask())
         self.assertEqual((st["state"], st["left_out"]), ("ready", 0), st)
         self.assertAlmostEqual(st["seconds"], 3, delta=0.5)
-        got = moments.probe(moments._MOMENTS.get(st["id"]).path)
+        got = moments.probe(moments._MOMENTS.get(st["id"]).files[0]["path"])
         self.assertEqual((got["width"], got["height"]), (640, 360))
         self.assertTrue(got["audio"])
         self.assertFalse(os.path.exists(self.store.share_path("3")))

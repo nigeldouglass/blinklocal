@@ -154,19 +154,19 @@
   }
   V.subjectOf = subjectOf;
 
-  /* Clips from one camera, each starting within five minutes of the end
-   * of the one before, are one visit and share a row, whatever the AI
-   * made of each clip. Live recordings stay apart from motion clips, and
-   * a visit over midnight is split so that each day's heading and count
-   * stay right. clips are newest first; other cameras may come between. */
-  var GROUP_GAP_MS = 5 * 60 * 1000;
+  /* Clips that each start soon after the end of the one before are one
+   * visit and share a row, whatever the AI made of each clip. How soon,
+   * and whether cameras are kept apart, is up to the person. Live
+   * recordings stay apart from motion clips. A visit can run past
+   * midnight. clips are newest first; with cameras kept apart, others'
+   * may come between. */
   V.groupClips = function (clips) {
-    var rows = [], open = {};
+    var rows = [], open = {}, across = V.acrossOn(), gap = V.momentGap() * 1000;
     clips.forEach(function (c) {
       var d = when(c.timestamp);
-      var key = [String(c.camera || "").trim(), isLive(c), dayKey(c.timestamp)].join("|");
+      var key = [across ? "" : String(c.camera || "").trim(), isLive(c)].join("|");
       var last = open[key];
-      if (last && d && last.at - (d.getTime() + seconds(c) * 1000) <= GROUP_GAP_MS) {
+      if (last && d && last.at - (d.getTime() + seconds(c) * 1000) <= gap) {
         last.row.push(c);
         last.at = d;
       } else {
@@ -196,6 +196,19 @@
   }
   V.rowTags = rowTags;
 
+  /* The cameras in a row, the one that saw something first leading. */
+  function camerasOf(row) {
+    var seen = {};
+    return row.slice().reverse().map(function (c) { return String(c.camera || "").trim() || "Unknown camera"; })
+      .filter(function (n) { var k = lower(n), old = seen[k]; seen[k] = true; return !old; });
+  }
+  function cameraNames(row) {
+    var n = camerasOf(row);
+    return n.length > 3 ? n.slice(0, 2).join(", ") + " and " + (n.length - 2) + " more"
+      : n.length > 1 ? n.slice(0, -1).join(", ") + " and " + n[n.length - 1] : n[0];
+  }
+  V.cameraNames = cameraNames;
+
   /* "3 clips in 4 minutes" */
   function rowCount(row) {
     var a = when(row[row.length - 1].timestamp), b = when(row[0].timestamp);
@@ -204,7 +217,8 @@
   }
   function clockRange(row) {
     var a = clock(row[row.length - 1].timestamp), b = clock(row[0].timestamp);
-    return a === b ? a : a + " to " + b;
+    var over = dayKey(row[row.length - 1].timestamp) !== dayKey(row[0].timestamp);
+    return a === b && !over ? a : a + " to " + b + (over ? " the next day" : "");
   }
 
   /* ------------------------------------------------------- Moments
@@ -218,6 +232,16 @@
     var u = window.UI && UI.user && UI.user();
     return !(u && u.preferences && u.preferences.moments === false);
   };
+  V.acrossOn = function () {
+    var u = window.UI && UI.user && UI.user();
+    return !(u && u.preferences && u.preferences.moments_cameras === false);
+  };
+  /* Seconds. The choices are in account/store.py as well. */
+  V.momentGap = function () {
+    var u = window.UI && UI.user && UI.user();
+    return (u && u.preferences && u.preferences.moments_gap) || 45;
+  };
+  V.regroup = function () { ROWS = {}; };
   function seconds(c) { var n = parseFloat(c.duration); return n > 0 ? n : 0; }
   function mmss(n) {
     n = Math.max(0, Math.round(n));
@@ -319,12 +343,13 @@
     var moment = V.momentsOn(), address = MOMENT + row[0].id;
     if (moment) ROWS[row[0].id] = row;
     var c = row[0], id = "g" + esc(c.id), tags = rowTags(row).slice(0, isLive(c) ? 2 : 3);
+    var many = camerasOf(row).length > 1;
     var mostlyBlocked = row.filter(isBlocked).length > row.length / 2;
     /* The picture is the clip that came first; rows run newest first. */
     var top = clipThumb(Object.assign({}, row[row.length - 1], { favourite: row.some(function (x) { return x.favourite; }) },
       moment ? { duration_label: lengthOf(row) } : null), moment, row.length) +
-      '<span class="t"><b>' + esc(c.camera || "Unknown camera") + "</b>" +
-      "<small>" + esc(stampDate(c.timestamp)) + " · " + esc(clockRange(row)) + "</small>" +
+      '<span class="t"><b>' + esc(cameraNames(row)) + "</b>" +
+      "<small>" + esc(stampDate(row[row.length - 1].timestamp)) + " · " + esc(clockRange(row)) + "</small>" +
       '<span class="pills">' + (tags.length ? tags.map(function (x) {
         return '<span class="pill' + (x.mine ? " mine" : "") + '">' + esc(cap(x.tag)) + "</span>";
       }).join("") : '<span class="pill none">' + (mostlyBlocked ? "View blocked" : "Nothing spotted") + "</span>") +
@@ -340,7 +365,7 @@
       (open ? row.map(function (k) {
         return '<a class="kid" href="' + clipHref(k.id) + '" data-clip="' + esc(k.id) + '"' +
           (String(k.id) === String(currentId) ? ' aria-current="true"' : "") + ">" + clipThumb(k, false) +
-          "<span><b>" + esc(clock(k.timestamp)) + "</b> <small>" + esc([k.duration_label, cardTags(k).map(cap).join(", ")].filter(Boolean).join(" · ")) + "</small></span>" +
+          "<span><b>" + esc(clock(k.timestamp)) + "</b> <small>" + esc([many ? k.camera : "", k.duration_label, cardTags(k).map(cap).join(", ")].filter(Boolean).join(" · ")) + "</small></span>" +
           icon("fwd") + "</a>";
       }).join("") : "") + "</div></div>";
   };
@@ -1352,9 +1377,9 @@
         rowsEl.innerHTML = '<div class="card empty gap"><h2>No clips match</h2><p>Try fewer filters or a different word.</p><button class="btn" data-clear>Clear filters</button></div>';
         return;
       }
-      var perDay = {};
-      found.forEach(function (c) { var k = dayKey(c.timestamp); perDay[k] = (perDay[k] || 0) + 1; });
-      var groups = V.groupClips(found), html = "", day = null, hour = null;
+      /* A group that runs past midnight counts under the day it ended. */
+      var perDay = {}, groups = V.groupClips(found), html = "", day = null, hour = null;
+      groups.forEach(function (r) { var k = dayKey(r[0].timestamp); perDay[k] = (perDay[k] || 0) + r.length; });
       firstRow = groups[0].length > 1 && V.momentsOn() ? MOMENT + groups[0][0].id : null;
       groups.slice(0, libPlace.shown).forEach(function (row) {
         var k = dayKey(row[0].timestamp);
@@ -1652,10 +1677,11 @@
       return { clip: c, id: String(c.id), cached: !!c.cached, len: seconds(c), blob: null };
     });
     var first = parts[0].clip, n = parts.length;
+    var cams = camerasOf(row), names = esc(cameraNames(row));
 
     root.innerHTML = '<div class="top' + (pane ? " pn" : "") + '">' +
-        (pane ? "<h1>" + esc(first.camera) + "</h1>" : backLink("backBtn")) + "<div>" + Keep.star(row) + "</div></div>" +
-      (pane ? "" : "<h1>" + esc(first.camera) + "</h1>") +
+        (pane ? "<h1>" + names + "</h1>" : backLink("backBtn")) + "<div>" + Keep.star(row) + "</div></div>" +
+      (pane ? "" : "<h1>" + names + "</h1>") +
       '<p class="sub" style="margin-bottom:12px">' + WEEKDAY[when(first.timestamp).getDay()] + " " + esc(stampDate(first.timestamp)) + " · " +
         esc(clockRange(row)) + " · " + rowCount(row) + "</p>" +
       '<div class="stage clipstage" id="momStage">' + (API.isMockVideo() ? '<div class="mid"><span>Demo mode has no video</span></div>' :
@@ -1666,19 +1692,20 @@
       '<div class="mombar"><button class="btn ic" id="momPlay" aria-label="Play">' + icon("play") + "</button>" +
         '<span class="momtrack"><input type="range" id="momAt" min="0" max="1000" value="0" step="1" aria-label="Position"><i id="momTicks" aria-hidden="true"></i></span>' +
         '<output id="momTime"></output><button class="btn ic" id="momSound"></button><button class="btn ic" id="momFull" aria-label="Full screen" title="Full screen">' + icon("full") + "</button></div>" +
+      (cams.length > 1 ? '<div class="seg momways" id="momWays" role="group" aria-label="Share as"><button data-each="" aria-pressed="true">One video</button>' +
+        '<button data-each="1" aria-pressed="false">One per camera (' + cams.length + ")</button></div>" : "") +
       '<div class="ctl"><button class="btn pri" id="momShare">' + icon("share") + 'Share moment</button></div>' +
       '<p class="muted gap" id="momShareNote" role="status" hidden></p>' +
       '<div class="sec"><h2>Clips in this moment</h2></div><div class="card kids momlist">' + parts.map(function (p, i) {
         return '<div class="kid"><button class="mompart" data-part="' + i + '">' + clipThumb(p.clip, false) +
-          "<span><b>" + esc(clock(p.clip.timestamp)) + "</b> <small>" + esc(p.clip.duration_label || "") + "</small>" +
+          "<span><b>" + esc(cams.length > 1 ? p.clip.camera : clock(p.clip.timestamp)) + "</b> <small>" +
+            esc([cams.length > 1 ? clock(p.clip.timestamp) : "", p.clip.duration_label].filter(Boolean).join(" · ")) + "</small>" +
           (p.clip.ai_summary || cardTags(p.clip).length ? '<small class="momsum">' +
             esc(cap(p.clip.ai_summary || cardTags(p.clip).join(", "))) + "</small>" : "") + "</span></button>" +
           '<a class="btn" href="' + clipHref(p.id) + '" aria-label="Open the clip from ' + esc(clock(p.clip.timestamp)) + '">Open</a></div>';
       }).join("") + '</div><p class="muted gap">Open a clip to share it by itself or change its tags. To see groups as a list, turn off Moments in <a href="#/settings/moments">Settings</a>.</p>';
-    Moments.share(root.querySelector("#momShare"), root.querySelector("#momShareNote"), parts.map(function (p) { return p.id; }), {
-      title: (String(first.camera || "").trim() || "Blink") + " moment",
-      filename: (String(first.camera || "").replace(/[^A-Za-z0-9]+/g, "") || "clips") + "_" +
-        String(first.timestamp || "").slice(0, 19).replace(/:/g, "_") + "_moment.mp4",
+    Moments.share(root.querySelector("#momShare"), root.querySelector("#momShareNote"), root.querySelector("#momWays"), parts.map(function (p) { return p.id; }), {
+      title: cameraNames(row) + " moment",
       allHere: parts.every(function (p) { return p.cached; })
     });
     Keep.bindStar(root, row);
@@ -1714,7 +1741,7 @@
       root.querySelectorAll("[data-part]").forEach(function (b, i) {
         if (i === now) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
       });
-      $("#momWhen").textContent = now >= 0 ? clock(parts[now].clip.timestamp) : "";
+      $("#momWhen").textContent = now < 0 ? "" : (cams.length > 1 ? parts[now].clip.camera + " · " : "") + clock(parts[now].clip.timestamp);
     }
     /* The last picture stays up while the next clip loads. */
     function freeze() {

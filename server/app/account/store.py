@@ -46,7 +46,11 @@ class LastAdmin(ValueError):
 
 
 # moments: grouped clips play one after another as one video.
-PREFERENCES: dict[str, bool] = {"moments": True}
+# moments_cameras: a group can hold clips from several cameras.
+# moments_gap: how many seconds apart its clips can be.
+PREFERENCES: dict[str, bool | int] = {
+    "moments": True, "moments_cameras": True, "moments_gap": 45}
+MOMENT_GAPS = (15, 30, 45, 60, 120, 300, 600)
 
 
 def data_dir() -> str:
@@ -250,7 +254,8 @@ def update_user(user_id: str, patch: dict[str, Any]) -> dict[str, Any]:
 def set_preferences(user_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     """A person's own choices, which follow them to every device."""
     for key, value in patch.items():
-        if key not in PREFERENCES or not isinstance(value, bool):
+        known = type(value) is type(PREFERENCES.get(key))
+        if not known or (key == "moments_gap" and value not in MOMENT_GAPS):
             raise ValueError(f"Unknown preference or value: {key}")
     with _lock:
         users = _read()

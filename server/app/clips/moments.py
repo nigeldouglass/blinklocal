@@ -1,4 +1,5 @@
-"""Share a whole moment: join its clips into one MP4, on request.
+"""Share a whole moment: join its clips into one MP4, or into one for
+each camera, on request.
 
 A moment is only a way of looking at clips, so the joined file is never
 part of the library. It is written to a temporary folder outside the
@@ -77,11 +78,13 @@ def purge():
 
 
 class Job:
-    def __init__(self, store, ids, prepare):
+    def __init__(self, store, ids, prepare, split=False):
         self.id = secrets.token_urlsafe(12)
         self.store = store
         self.ids = ids                  # oldest first
         self.prepare = prepare          # only if it is quick
+        self.split = split              # one video for each camera
+        self.mixed = False              # more than one camera
         self.state = "working"          # ready | failed | cancelled | on_demand
         self.message = "Preparing the clips"
         self.error = None
@@ -91,7 +94,7 @@ class Job:
         self.seen = time.monotonic()
         self.cancel = threading.Event()
         self.dir = None
-        self.path = None
+        self.files = []                 # {path, name, camera, seconds, size}
 
     def running(self):
         return self.state == "working"
@@ -99,7 +102,9 @@ class Job:
     def public(self):
         return {"id": self.id, "state": self.state, "message": self.message,
                 "error": self.error, "left_out": self.left_out,
-                "seconds": self.seconds, "size": self.size}
+                "seconds": self.seconds, "size": self.size,
+                "files": [{k: f[k] for k in ("name", "camera", "seconds", "size")}
+                          for f in self.files]}
 
     # ---------- the work ----------
 
@@ -133,7 +138,7 @@ class Job:
     def discard(self):
         if self.dir:
             shutil.rmtree(self.dir, ignore_errors=True)
-        self.path = None
+        self.files = []
 
     def _here(self, clip_id):
         rec = self.store.get(clip_id) or {}
@@ -189,9 +194,15 @@ class Job:
 
     def _work(self):
         ids = self._fetch_missing()
-        self._limit(sum((self.store.get(c) or {}).get("duration") or 0
-                        for c in ids))
-        parts = []
+        recs = {c: self.store.get(c) or {} for c in ids}
+        cameras = {c: str(recs[c].get("camera") or "").strip() for c in ids}
+        self.mixed = len(set(cameras.values())) > 1
+        groups = {}                     # camera, or "" for all -> parts
+        for cid in ids:
+            groups.setdefault(cameras[cid] if self.split else "", []).append(cid)
+        for name, group in groups.items():
+            self._limit(sum(recs[c].get("duration") or 0 for c in group), name)
+        parts, firsts, groups = [], {}, {}
         for n, cid in enumerate(ids, 1):
             self.message = f"Checking clip {n} of {len(ids)}"
             self.check()
@@ -204,13 +215,33 @@ class Job:
                 self.left_out += 1
             else:
                 parts.append(part)
+                name = cameras[cid] if self.split else ""
+                firsts.setdefault(name, cid)
+                groups.setdefault(name, []).append(part)
         if not parts:
             raise JobError("None of these clips can be read.")
-        self._limit(sum(p["seconds"] for p in parts))
+        for name, group in groups.items():
+            self._limit(sum(p["seconds"] for p in group), name)
         need = 3 * sum(p["size"] for p in parts)
         if shutil.disk_usage(self.dir).free < need + 200 * 1024 * 1024:
             raise JobError("The server does not have enough free space to join "
                            "these clips.")
+        made = []
+        for name, group in groups.items():
+            rec = dict(recs[firsts[name]])
+            if self.mixed and not self.split:
+                rec["camera"] = "Cameras"
+            made.append({"name": _file_name(rec, firsts[name]), "camera": name,
+                         **self._one_video(group, f"moment-{len(made)}.mp4")})
+        kept = {os.path.basename(f["path"]) for f in made}
+        for name in os.listdir(self.dir):       # only the results are kept
+            if name not in kept:
+                os.unlink(os.path.join(self.dir, name))
+        self.seconds = round(sum(f["seconds"] for f in made), 1)
+        self.size = sum(f["size"] for f in made)
+        self.files = made
+
+    def _one_video(self, parts, name):
         if any(p["audio"] for p in parts):
             parts = [p if p["audio"] else self._add_silence(p, parts)
                      for p in parts]
@@ -218,15 +249,19 @@ class Job:
             if self.prepare:
                 raise _Slow()
             parts = self._one_format(parts)
-        self.message = f"Joining {len(parts)} clips"
-        self._join(parts)
+        self.message = ("Joining the clips" if len(parts) == 1
+                        else f"Joining {len(parts)} clips")
+        return self._join(parts, name)
 
-    def _limit(self, seconds):
+    def _limit(self, seconds, camera):
         if seconds > MAX_SECONDS:
             raise JobError(
-                f"This moment is {round(seconds / 60)} minutes long. Up to "
+                (f"The clips from {camera} are" if camera else "This moment is")
+                + f" {round(seconds / 60)} minutes long. Up to "
                 f"{MAX_SECONDS // 60} minutes can be shared as one video. "
-                "Open the clips to share them one at a time.")
+                + ("Choose one video per camera, or open the clips to share "
+                   "them one at a time." if self.mixed and not self.split else
+                   "Open the clips to share them one at a time."))
 
     def _share_copy(self, cid):
         """The clip has no usable share copy. One is made here for this
@@ -279,23 +314,20 @@ class Job:
             raise JobError("These clips are too different to join.")
         return out
 
-    def _join(self, parts):
+    def _join(self, parts, name):
         listing = os.path.join(self.dir, "list.txt")
         with open(listing, "w", encoding="utf-8") as f:
             for p in parts:
                 f.write("file '" + os.path.abspath(p["path"]).replace("'", "'\\''")
                         + "'\n")
-        out = os.path.join(self.dir, "moment.mp4")
+        out = os.path.join(self.dir, name)
         self.ffmpeg("-f", "concat", "-safe", "0", "-i", listing,
                     "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", out)
         made = probe(out)
         if made is None:
             raise JobError("The clips could not be joined.")
-        self.seconds, self.size = round(made["seconds"], 1), made["size"]
-        self.path = out
-        for name in os.listdir(self.dir):       # only the result is kept
-            if name != "moment.mp4":
-                os.unlink(os.path.join(self.dir, name))
+        return {"path": out, "seconds": round(made["seconds"], 1),
+                "size": made["size"]}
 
     def _temp(self):
         fd, path = tempfile.mkstemp(dir=self.dir, suffix=".mp4")
@@ -332,6 +364,11 @@ class Job:
         if may_fail:
             return False
         raise JobError("The clips could not be joined.")
+
+
+def _file_name(rec, clip_id):
+    from .router import _download_filename
+    return _download_filename(rec, clip_id)[:-4] + "_moment.mp4"
 
 
 class _Slow(Exception):
@@ -384,11 +421,11 @@ class Moments:
         self._lock = threading.Lock()
         self._jobs = {}
 
-    def start(self, store, ids, prepare=False):
+    def start(self, store, ids, prepare=False, split=False):
         with self._lock:
             self._sweep()
             for job in self._jobs.values():
-                if job.ids == ids and job.state in ("working", "ready") and (
+                if (job.ids, job.split) == (ids, split) and job.state in ("working", "ready") and (
                         prepare or not job.prepare or job.state == "ready"):
                     job.seen = time.monotonic()
                     return job
@@ -399,7 +436,7 @@ class Moments:
                     raise Busy()
                 # Getting ready ahead of time gives way to a real tap.
                 job.cancel.set()
-            job = Job(store, ids, prepare)
+            job = Job(store, ids, prepare, split)
             self._jobs[job.id] = job
         threading.Thread(target=self._run, args=(job,), daemon=True,
                          name="moment-join").start()
@@ -419,7 +456,7 @@ class Moments:
     def _timed_sweep(self):
         with self._lock:
             self._sweep()
-            left = any(j.path for j in self._jobs.values())
+            left = any(j.files for j in self._jobs.values())
         if left:
             self._sweep_later()
 
@@ -476,14 +513,16 @@ def create_router():
 
     @router.post("/share")
     def share(request: Request, payload: dict = Body(...)):
-        """{"ids": [...], "prepare": true} - prepare is the page getting
-        ready before anyone taps, and is skipped if it is not quick."""
+        """{"ids": [...], "prepare": true, "per_camera": true} - prepare is
+        the page getting ready before anyone taps, and is skipped if it is
+        not quick. per_camera makes one video for each camera."""
         store = getattr(request.app.state, "clip_store", None)
         if store is None:
             raise HTTPException(503, "The clip library is not ready.")
         try:
             ids, _ = check_ids(store, payload.get("ids"))
-            job = _MOMENTS.start(store, ids, payload.get("prepare") is True)
+            job = _MOMENTS.start(store, ids, payload.get("prepare") is True,
+                                 payload.get("per_camera") is True)
         except services.ClipServiceError as exc:
             raise HTTPException(exc.status, exc.message)
         except Busy:
@@ -501,15 +540,14 @@ def create_router():
         return {"ok": True}
 
     @router.get("/share/{job_id}/file")
-    def share_file(job_id: str):
+    def share_file(job_id: str, n: int = 0):
         job = job_or_404(job_id)
-        path = job.path
-        if job.state != "ready" or not path or not os.path.exists(path):
+        files = job.files
+        made = files[n] if job.state == "ready" and 0 <= n < len(files) else None
+        if made is None or not os.path.exists(made["path"]):
             raise HTTPException(404, "That video is no longer here. Try again.")
-        from .router import _download_filename
-        name = _download_filename(job.store.get(job.ids[0]), job.ids[0])
-        return FileResponse(path, media_type="video/mp4",
-                            filename=name[:-4] + "_moment.mp4",
+        return FileResponse(made["path"], media_type="video/mp4",
+                            filename=made["name"],
                             headers={"Cache-Control": "no-store"})
 
     return router
