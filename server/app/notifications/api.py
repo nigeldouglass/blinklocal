@@ -7,6 +7,7 @@ A person's own (the signed-in user):
     POST /api/notifications/me/test            send a test alert
     PUT  /api/notifications/me/snooze          pause one camera's alerts
     DELETE /api/notifications/me/snooze?camera=  start them again
+    GET  /api/notifications/me/ai              whether the AI can be used now
     GET  /api/notifications/me/absence         what is known of each animal
     GET  /api/notifications/me/phone           what to type into the ntfy app
     POST /api/notifications/me/phone           make the ntfy account
@@ -127,6 +128,20 @@ async def end_snooze(camera: str = Query(max_length=100),
                      user: dict = Depends(me)) -> dict:
     snooze.end(user["id"], camera)
     return _mine(user)
+
+
+@router.get("/me/ai")
+def ai_now(user: dict = Depends(me)) -> dict:
+    """The morning summary and alerts by description are only offered
+    while there is an AI to ask. Not async: it may wait for the server."""
+    from ..ai import connected
+    from ..ai import store as ai_store
+    settings = ai_store.load_settings()
+    on = connected.connected()
+    return {"connected": on, "can_match": on and connected.can_match(),
+            "tags_new_clips": settings.get("auto_tag_new_clips", True) is not False,
+            "online": ai_store.online_service(
+                ai_store.resolve_model(settings)) is not None}
 
 
 @router.get("/me/absence")

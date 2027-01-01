@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 
 from ..arming import blink as arming
 from ..clips import index as clips_index
-from . import delivery, people, settings_store, state, unusual
+from . import delivery, morning, people, settings_store, state, unusual
 
 log = logging.getLogger("notifications.poller")
 
@@ -54,6 +54,7 @@ async def start_poller(session, clip_store=None, busy=None) -> None:
     global _task
     delivery.start(clip_store)
     unusual.start(session, clip_store)
+    morning.start(clip_store)
     if _task is not None and not _task.done():
         return
     _task = asyncio.create_task(_loop(session, clip_store, busy), name="notifications-poller")
@@ -69,6 +70,7 @@ async def stop_poller() -> None:
         except asyncio.CancelledError:
             pass
         _task = None
+    await morning.stop()
     await unusual.stop()
     await delivery.stop()
 

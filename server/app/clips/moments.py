@@ -10,6 +10,11 @@ The clips' share copies (transcode.py) from one camera nearly always
 have the same format, and those are joined without re-encoding, which
 takes about a second. Anything else is brought to one format first.
 
+Messages only takes a video up to a certain size. When one would be longer
+or larger than that, the job stops in the state "choose", and the page
+asks which is wanted: "fit", the clips from the start that do fit, or
+"whole", everything, to save or to share with other apps.
+
 The page asks for a job and then polls it. One job runs at a time. When
 the polling stops, the page has gone, and the job stops too.
 """
@@ -36,7 +41,9 @@ from . import services, settings, store as store_mod, transcode
 log = logging.getLogger("blinklocal.moments")
 
 MAX_CLIPS = 100
-MAX_SECONDS = 20 * 60          # about 80 MB, which Messages still takes
+# What Messages still takes. 20 minutes is usually about 80 MB.
+MESSAGE_SECONDS = 20 * 60
+MESSAGE_BYTES = 95 * 1000 * 1000
 KEEP_SECONDS = 10 * 60         # after it was last asked for
 KEEP_BYTES = 500 * 1024 * 1024  # for all joined files together
 GONE_SECONDS = 45              # no poll for this long: the page has gone
@@ -78,14 +85,18 @@ def purge():
 
 
 class Job:
-    def __init__(self, store, ids, prepare, split=False):
+    def __init__(self, store, ids, prepare, split=False, length=None):
         self.id = secrets.token_urlsafe(12)
         self.store = store
         self.ids = ids                  # oldest first
         self.prepare = prepare          # only if it is quick
         self.split = split              # one video for each camera
         self.mixed = False              # more than one camera
-        self.state = "working"          # ready | failed | cancelled | on_demand
+        self.length = length            # None (ask if it matters), fit or whole
+        # ready | failed | cancelled | on_demand | choose
+        self.state = "working"
+        self.longest = None             # with "choose": {camera, seconds, size}
+        self.trimmed = 0                # clips that did not fit in
         self.message = "Preparing the clips"
         self.error = None
         self.left_out = 0
@@ -102,6 +113,7 @@ class Job:
     def public(self):
         return {"id": self.id, "state": self.state, "message": self.message,
                 "error": self.error, "left_out": self.left_out,
+                "trimmed": self.trimmed, "longest": self.longest,
                 "seconds": self.seconds, "size": self.size,
                 "files": [{k: f[k] for k in ("name", "camera", "seconds", "size")}
                           for f in self.files]}
@@ -125,6 +137,9 @@ class Job:
             self.state = "cancelled"
         except _Slow:
             self.state = "on_demand"
+        except _Choose as exc:
+            self.longest = exc.args[0]
+            self.state = "choose"
         except JobError as exc:
             self.error = str(exc)
             self.state = "failed"
@@ -145,12 +160,12 @@ class Job:
         return bool(rec.get("cached")) and os.path.exists(
             self.store.clip_path(clip_id))
 
-    def _fetch_missing(self):
+    def _fetch_missing(self, ids):
         """Have the download worker copy what is still only on the USB
         drive. Returns the ids that can be used."""
         gone = set()
         waiting = []
-        for cid in self.ids:
+        for cid in ids:
             if self._here(cid):
                 continue
             rec = self.store.get(cid)
@@ -190,18 +205,21 @@ class Job:
             if waiting:
                 self.cancel.wait(1)
         self.left_out = len(gone)
-        return [c for c in self.ids if c not in gone]
+        return [c for c in ids if c not in gone]
 
     def _work(self):
-        ids = self._fetch_missing()
-        recs = {c: self.store.get(c) or {} for c in ids}
-        cameras = {c: str(recs[c].get("camera") or "").strip() for c in ids}
-        self.mixed = len(set(cameras.values())) > 1
+        recs = {c: self.store.get(c) or {} for c in self.ids}
+        cameras = {c: str(recs[c].get("camera") or "").strip() for c in self.ids}
         groups = {}                     # camera, or "" for all -> parts
-        for cid in ids:
-            groups.setdefault(cameras[cid] if self.split else "", []).append(cid)
-        for name, group in groups.items():
-            self._limit(sum(recs[c].get("duration") or 0 for c in group), name)
+        for cid in self.ids:
+            groups.setdefault(cameras[cid] if self.split else "", []).append(
+                {"id": cid, "seconds": recs[cid].get("duration") or 0, "size": 0})
+        # By the lengths on the list first, so that nothing is fetched
+        # from the drive only to be left out.
+        wanted = {p["id"] for g in self._fitting(groups).values() for p in g}
+        ids = self._fetch_missing([c for c in self.ids if c in wanted])
+        recs = {c: self.store.get(c) or {} for c in ids}
+        self.mixed = len({cameras[c] for c in ids}) > 1
         parts, firsts, groups = [], {}, {}
         for n, cid in enumerate(ids, 1):
             self.message = f"Checking clip {n} of {len(ids)}"
@@ -220,8 +238,8 @@ class Job:
                 groups.setdefault(name, []).append(part)
         if not parts:
             raise JobError("None of these clips can be read.")
-        for name, group in groups.items():
-            self._limit(sum(p["seconds"] for p in group), name)
+        groups = self._fitting(groups)
+        parts = [p for group in groups.values() for p in group]
         need = 3 * sum(p["size"] for p in parts)
         if shutil.disk_usage(self.dir).free < need + 200 * 1024 * 1024:
             raise JobError("The server does not have enough free space to join "
@@ -249,19 +267,38 @@ class Job:
             if self.prepare:
                 raise _Slow()
             parts = self._one_format(parts)
+        if self.length == "fit":        # its size can have changed
+            parts = self._first(parts)
         self.message = ("Joining the clips" if len(parts) == 1
                         else f"Joining {len(parts)} clips")
         return self._join(parts, name)
 
-    def _limit(self, seconds, camera):
-        if seconds > MAX_SECONDS:
-            raise JobError(
-                (f"The clips from {camera} are" if camera else "This moment is")
-                + f" {round(seconds / 60)} minutes long. Up to "
-                f"{MAX_SECONDS // 60} minutes can be shared as one video. "
-                + ("Choose one video per camera, or open the clips to share "
-                   "them one at a time." if self.mixed and not self.split else
-                   "Open the clips to share them one at a time."))
+    def _fitting(self, groups):
+        """The groups as they are wanted. Stops to ask when one is more
+        than Messages takes and nobody has said what to do about it."""
+        if self.length == "whole":
+            return groups
+        if self.length == "fit":
+            return {name: self._first(group) for name, group in groups.items()}
+        for name, group in groups.items():
+            seconds = sum(p["seconds"] for p in group)
+            size = sum(p["size"] for p in group)
+            if seconds > MESSAGE_SECONDS or size > MESSAGE_BYTES:
+                raise _Choose({"camera": name, "seconds": round(seconds),
+                               "size": size or None})
+        return groups
+
+    def _first(self, parts):
+        """The parts from the start that Messages takes, at least one."""
+        seconds = size = count = 0
+        for p in parts:
+            seconds += p["seconds"]
+            size += p["size"]
+            if count and (seconds > MESSAGE_SECONDS or size > MESSAGE_BYTES):
+                break
+            count += 1
+        self.trimmed += len(parts) - count
+        return parts[:count]
 
     def _share_copy(self, cid):
         """The clip has no usable share copy. One is made here for this
@@ -375,6 +412,10 @@ class _Slow(Exception):
     """Getting this ready ahead of a tap would cost real work."""
 
 
+class _Choose(Exception):
+    """More than Messages takes: the person has to say what they want."""
+
+
 def probe(path):
     """What joining needs to know about a file, or None if it cannot be
     read. "format" is equal for files that can be joined as they are."""
@@ -421,11 +462,12 @@ class Moments:
         self._lock = threading.Lock()
         self._jobs = {}
 
-    def start(self, store, ids, prepare=False, split=False):
+    def start(self, store, ids, prepare=False, split=False, length=None):
         with self._lock:
             self._sweep()
             for job in self._jobs.values():
-                if (job.ids, job.split) == (ids, split) and job.state in ("working", "ready") and (
+                if (job.ids, job.split, job.length) == (ids, split, length) \
+                        and job.state in ("working", "ready") and (
                         prepare or not job.prepare or job.state == "ready"):
                     job.seen = time.monotonic()
                     return job
@@ -436,7 +478,7 @@ class Moments:
                     raise Busy()
                 # Getting ready ahead of time gives way to a real tap.
                 job.cancel.set()
-            job = Job(store, ids, prepare, split)
+            job = Job(store, ids, prepare, split, length)
             self._jobs[job.id] = job
         threading.Thread(target=self._run, args=(job,), daemon=True,
                          name="moment-join").start()
@@ -515,14 +557,18 @@ def create_router():
     def share(request: Request, payload: dict = Body(...)):
         """{"ids": [...], "prepare": true, "per_camera": true} - prepare is
         the page getting ready before anyone taps, and is skipped if it is
-        not quick. per_camera makes one video for each camera."""
+        not quick. per_camera makes one video for each camera. length is
+        "fit" or "whole", once the person was asked (see the top)."""
         store = getattr(request.app.state, "clip_store", None)
         if store is None:
             raise HTTPException(503, "The clip library is not ready.")
+        length = payload.get("length")
+        if length not in (None, "fit", "whole"):
+            raise HTTPException(400, "length must be fit or whole.")
         try:
             ids, _ = check_ids(store, payload.get("ids"))
             job = _MOMENTS.start(store, ids, payload.get("prepare") is True,
-                                 payload.get("per_camera") is True)
+                                 payload.get("per_camera") is True, length)
         except services.ClipServiceError as exc:
             raise HTTPException(exc.status, exc.message)
         except Busy:

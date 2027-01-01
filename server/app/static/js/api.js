@@ -219,6 +219,7 @@
                 camera_subjects: {}, package_cameras: [], group_nearby: true, ntfy_updates: false,
                 unusual: { person: { enabled: false, start: "00:00", end: "05:00", cameras: [], in_quiet_hours: false },
                            absence: { enabled: false, animals: ["hedgehog"], nights: 3 } },
+                described: { enabled: false, texts: [] }, morning: { enabled: false, time: "08:00" },
                 armed: true, low_battery: true, quiet_hours: { enabled: false, start: "23:00", end: "06:30" }, channels: {} },
     groups: [{ id: "person", label: "People" }, { id: "vehicle", label: "Vehicles" },
              { id: "package", label: "Packages and deliveries" }, { id: "animal", label: "Any animal" }],
@@ -547,8 +548,9 @@
 
   /* ---- a whole moment as one video (moments.js) ---- */
   API.saveBlob = saveBlob;
-  API.startMomentShare = function (ids, prepare, perCamera) {
-    return send("POST", "/api/moments/share", { ids: ids, prepare: !!prepare, per_camera: !!perCamera });
+  /* length: "fit" for Messages or "whole", once the person has chosen. */
+  API.startMomentShare = function (ids, prepare, perCamera, length) {
+    return send("POST", "/api/moments/share", { ids: ids, prepare: !!prepare, per_camera: !!perCamera, length: length || null });
   };
   API.momentShare = function (job) {
     return get("/api/moments/share/" + encodeURIComponent(job));
@@ -719,6 +721,8 @@
   API.endSnooze = function (camera) {
     return send("DELETE", "/api/notifications/me/snooze?camera=" + encodeURIComponent(camera));
   };
+  /* Whether the alerts that need the AI can be used now. */
+  API.aiNow = function () { return get("/api/notifications/me/ai"); };
   API.absence = function () { return get("/api/notifications/me/absence"); };
   API.testMyAlerts = function () {
     return mockSend(send("POST", "/api/notifications/me/test", {}), function () {

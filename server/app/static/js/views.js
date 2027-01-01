@@ -1573,7 +1573,7 @@
         '<div class="mid" id="cacheNote" role="status" hidden></div>') + "</div>" +
       '<div id="ai-summary"></div>' +
       '<p class="by" id="byAI" hidden><span id="byWho">Written by AI</span><button class="linkb" id="askAI" hidden>Ask AI again</button></p>' +
-      '<div class="ctl"><button class="btn pri" id="saveClip"' + (clip.cached ? "" : " disabled") + ">" + icon("share") + "Share clip</button></div>" +
+      '<div class="ctl"><button class="btn pri" id="saveClip"' + (clip.cached ? "" : " disabled") + ">" + icon("share") + "Share clip</button>" + (API.isMockVideo() ? "" : Speed.html()) + "</div>" +
       '<section class="tagbox"><h2>Tags</h2><div id="tags-area"><p class="muted">Loading tags…</p></div></section>' +
       '<details class="fold" id="sceneBox" hidden><summary></summary><div class="tags" id="scene-area"></div></details>' +
       '<details class="fold"><summary>Clip details</summary><dl class="kv">' +
@@ -1597,6 +1597,8 @@
       note.innerHTML = text ? "<span>" + esc(text) + (retry ? '<br><button class="btn pri gap" id="downloadClip">Try again</button>' : "") + "</span>" : "";
     }
     if (note) note.addEventListener("click", function (ev) { if (ev.target.closest("#downloadClip")) fetchAndPlay(); });
+
+    if (video) Speed.bind(root, video);
 
     /* A clip not on this server yet is fetched from the sync module as
      * soon as the page opens. The server ignores repeat requests. */
@@ -1738,7 +1740,7 @@
         '<output id="momTime"></output><button class="btn ic" id="momSound"></button><button class="btn ic" id="momFull" aria-label="Full screen" title="Full screen">' + icon("full") + "</button></div>" +
       (cams.length > 1 ? '<div class="seg momways" id="momWays" role="group" aria-label="Share as"><button data-each="" aria-pressed="true">One video</button>' +
         '<button data-each="1" aria-pressed="false">One per camera (' + cams.length + ")</button></div>" : "") +
-      '<div class="ctl"><button class="btn pri" id="momShare">' + icon("share") + 'Share moment</button></div>' +
+      '<div class="ctl"><button class="btn pri" id="momShare">' + icon("share") + 'Share moment</button>' + (API.isMockVideo() ? "" : Speed.html()) + '</div>' +
       '<p class="muted gap" id="momShareNote" role="status" hidden></p>' +
       '<div class="sec"><h2>Clips in this moment</h2></div><div class="kids momlist">' + parts.map(function (p, i) {
         return '<div class="kid"><button class="mompart" data-part="' + i + '">' + clipThumb(p.clip, false) +
@@ -1757,6 +1759,7 @@
 
     var $ = function (s) { return root.querySelector(s); };
     var video = $("#momVideo"), hold = $("#momHold"), note = $("#momNote"), bar = $("#momAt");
+    Speed.bind(root, video);
     var now = -1, wanted = false, turn = 0, dragging = false, finished = false, repaired = false;
     /* Once one clip needed its share copy, the rest start with theirs. */
     function source(p) { return repaired ? API.clipShareFileUrl(p.id) : API.clipVideoUrl(p.id); }

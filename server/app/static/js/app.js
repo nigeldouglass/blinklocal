@@ -91,6 +91,22 @@
     });
   };
 
+  /* A small box with one button for each answer. Null when it is closed.
+   * options: [{ id, title }] */
+  UI.choose = function (title, options) {
+    return new Promise(function (done) {
+      var d = document.createElement("dialog");
+      d.className = "choose";
+      d.setAttribute("aria-labelledby", "dlgT");
+      d.innerHTML = '<form method="dialog"><h2 id="dlgT">' + esc(title) + "</h2>" + options.map(function (o) {
+        return '<button class="btn wide" value="' + esc(o.id) + '">' + esc(o.title) + "</button>";
+      }).join("") + '<button class="linkb" value="">Cancel</button></form>';
+      document.body.appendChild(d);
+      d.addEventListener("close", function () { done(d.returnValue || null); d.remove(); });
+      d.showModal();
+    });
+  };
+
   /* iOS only opens the share sheet from a secure address, so over http
    * the Share button can only save. Offer the https one; the dismissal
    * lasts for the session. */

@@ -42,6 +42,8 @@ def _empty() -> dict[str, Any]:
         # user id -> animal -> the night it was last seen, once the person
         # has been told it is missing (unusual.py)
         "absence_told": {},
+        # user id -> the date of their last morning summary (morning.py)
+        "morning_told": {},
         "events": [],        # newest first
     }
 
@@ -150,7 +152,7 @@ def forget(user_id: str) -> None:
         state = load()
         found = [box.pop(user_id) for box in
                  [state[k] for k in ("last_sent", "failures", "groups",
-                                  "absence_told")]
+                                  "absence_told", "morning_told")]
                  + [e["people"] for e in state["events"]
                     if isinstance(e, dict) and isinstance(e.get("people"), dict)]
                  if user_id in box]

@@ -438,7 +438,7 @@ class ElsewhereTests(Base):
         job = moments.Job.__new__(moments.Job)
         job.store, job.ids, job.prepare = self.clips, ["1"], False
         with self.assertRaises(moments.JobError):
-            job._fetch_missing()
+            job._fetch_missing(job.ids)
         run = backfill.BackfillJob(self.clips, workers=1)
         state, exc = run._tag_one(self.clips.get("1"))
         self.assertEqual(state, "failed")

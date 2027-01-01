@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..account import store as accounts
-from . import (channels, nearby, people, phones, rules, settings_store, snooze,
+from . import (channels, described, nearby, people, phones, rules, settings_store, snooze,
                state, subjects, unusual)
 
 log = logging.getLogger("notifications.delivery")
@@ -43,7 +43,9 @@ SEND_TIMEOUT = 30
 TIDY_SECONDS = 600
 # A person seen in the hours someone asked about gets through after a
 # person seen just before them.
-ODD_HOURS_RANK = 4
+ODD_HOURS_RANK = 5
+# And so does something they described in their own words.
+DESCRIBED_RANK = 4
 
 _task: asyncio.Task | None = None
 _loop: asyncio.AbstractEventLoop | None = None
@@ -310,6 +312,11 @@ def _decide(event: dict, info: dict, user: dict, mine: dict, st: dict,
             return _skip("not_chosen")
         if now - float(event.get("noted_at") or 0) > 24 * 3600:
             return _skip("too_old")
+    elif kind == "morning":
+        if event.get("for") != user["id"] or not mine["morning"]["enabled"]:
+            return _skip("not_chosen")
+        if now - float(event.get("noted_at") or 0) > 4 * 3600:
+            return _skip("too_old")
     elif kind != "motion" and user.get("role") != "admin":
         # Raised by another part of the app about the system itself.
         return _skip("not_chosen")
@@ -322,6 +329,8 @@ def _decide(event: dict, info: dict, user: dict, mine: dict, st: dict,
         # Only a restart gets it here at a bad one.
         return None if quiet or not unusual.civil(now) else {
             "status": "sending", "rank": 0, "seen": None}
+    if kind == "morning":
+        return None if quiet else {"status": "sending", "rank": 0, "seen": None}
     odd = kind == "motion" and rules.odd_hours(mine, event["camera"], at)
     allowed = odd and mine["unusual"]["person"]["in_quiet_hours"]
     if allowed and not quiet:
@@ -346,6 +355,17 @@ def _decide(event: dict, info: dict, user: dict, mine: dict, st: dict,
         if odd and chosen is not None:
             chosen = ["person", *chosen]
         seen = subjects.seen(info["tags"], chosen)
+        if not quiet and mine["described"]["enabled"] and mine["described"]["texts"]:
+            fits = described.look(event, info, mine["described"]["texts"])
+            # Someone who gets this clip anyway isn't kept waiting for long.
+            if fits is None and info["waited"] < (
+                    AI_LATEST_SECONDS if chosen is not None and seen is None
+                    else AI_WAIT_SECONDS):
+                return None
+            if fits:
+                seen = {"group": seen["group"] if seen else None,
+                        "label": fits[0][:1].upper() + fits[0][1:],
+                        "rank": DESCRIBED_RANK}
         if chosen is not None and seen is None:
             return _skip("not_chosen")
     elif quiet and not (info["ai_coming"] and info["waited"] < AI_LATEST_SECONDS):
@@ -435,6 +455,8 @@ def _look_up(event: dict, now: float) -> dict[str, Any]:
     info = {"tagged": False, "tags": None, "summary": "", "picture": None,
             "ai_coming": False, "copy_coming": False,
             "waited": now - float(event.get("noted_at") or 0), "age": 0.0}
+    if event["type"] == "morning":
+        info["picture"] = _picture(event.get("clip_id"))
     if event["type"] != "motion":
         return info
     at = when(event.get("clip_time") or event.get("time"))
@@ -555,7 +577,9 @@ def _alert(event: dict, info: dict, user: dict, verdict: dict) -> dict[str, Any]
         camera=event["camera"] or None, camera_id=event.get("camera_id"),
         clip_id=event.get("clip_id"), clip_time=event.get("clip_time"),
         tags=info["tags"], summary=info["summary"] or None,
-        picture_path=info["picture"], url=link(user["id"], event.get("clip_id"),
-                 {state.SYSTEM: "#/settings/health", "absence": "#/diary"}.get(
-                     event["type"], "")),
+        picture_path=info["picture"],
+        url=link(user["id"], page=event["page"]) if event.get("page") else
+        link(user["id"], event.get("clip_id"),
+             {state.SYSTEM: "#/settings/health", "absence": "#/diary"}.get(
+                 event["type"], "")),
         priority=4 if event["type"] == "low_battery" or verdict.get("odd") else 3)

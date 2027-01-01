@@ -73,7 +73,7 @@
     from = null;
     if (busy || ev.touches.length !== 1 || window.scrollY > 0 || !window.HomeScreen.open() ||
         !window.matchMedia("(max-width: 959.98px)").matches || !document.querySelector("[data-sync]") ||
-        document.querySelector("dialog[open]") || ev.target.closest(".stripscroll,input,select")) return;
+        document.querySelector("dialog[open]") || ev.target.closest(".stripscroll,.stripall,input,select")) return;
     from = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, far: 0 };
   }, { passive: true });
   document.addEventListener("touchmove", function (ev) {

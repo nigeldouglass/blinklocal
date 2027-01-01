@@ -7,6 +7,9 @@
  * when the joining is quick the video is fetched as soon as the page
  * opens. Otherwise the tap starts the work, and if iOS then says the
  * tap is too old the button asks for a second one.
+ *
+ * Messages refuses a long video. For one of those the person chooses
+ * each time: the part that fits, or all of it for elsewhere.
  * ============================================================ */
 (function () {
   "use strict";
@@ -27,9 +30,9 @@
 
     /* Ask, then follow the job. Resolves with the finished job, or null
      * when the page has gone or (ahead of a tap) it would not be quick. */
-    async function make(ahead, mode) {
+    async function make(ahead, mode, length) {
       for (var tries = 0; tries < 3; tries++) {
-        var st = await API.startMomentShare(ids, ahead, mode), missed = 0, mine = st.id;
+        var st = await API.startMomentShare(ids, ahead, mode, length), missed = 0, mine = st.id;
         job = mine;       /* a tap can replace the one made ahead of it */
         while (st.state === "working") {
           if (!here()) { if (job === mine) drop(); return null; }
@@ -39,7 +42,7 @@
           catch (e) { if (!e.offline || ++missed > 5) throw e; }
         }
         if (job === mine) job = null;
-        if (st.state === "ready") return st;
+        if (st.state === "ready" || (st.state === "choose" && !ahead)) return st;
         if (st.state === "failed") throw new Error(st.error || "The clips could not be joined.");
         if (ahead) return null;
         /* Somebody else's page stopped it: ask again. */
@@ -48,6 +51,10 @@
     }
     function drop() { if (job) { API.cancelMomentShare(job); job = null; } }
     function leftOut(st) {
+      return [!st.trimmed ? "" : "To fit Messages, the last " + (st.trimmed === 1 ? "clip is" : st.trimmed + " clips are") + " not in the video.",
+        unread(st)].filter(Boolean).join(" ");
+    }
+    function unread(st) {
       return !st.left_out ? "" : st.left_out === 1
         ? "1 clip is left out because it can't be fetched or read."
         : st.left_out + " clips are left out because they can't be fetched or read.";
@@ -59,8 +66,17 @@
         title: meta.title
       });
     }
+    /* Too long for Messages: the part that fits, or all of it. */
+    function choose(st) {
+      var l = st.longest, all = l.seconds > 1200 ? Math.round(l.seconds / 60) + " min" : Math.round(l.size / 1e6) + " MB";
+      return UI.choose("Too long for Messages", [
+        { id: "fit", title: "Save capped video" + (l.seconds > 1200 ? " (20 min)" : "") },
+        { id: "whole", title: "Save whole video (" + all + ")" }]);
+    }
+    /* After a choice the button asks again next time. */
+    function done() { if (made[each] && made[each].chosen) made[each] = null; }
     function failed(e) {
-      if (e && e.name === "AbortError") return;          /* closed the sheet */
+      if (e && e.name === "AbortError") { face("Share moment"); done(); return; }   /* closed the sheet */
       if (e && e.name === "NotAllowedError") {           /* the tap is too old */
         face("Share now");
         say(videos() + (made[each].files.length === 1 ? " is" : " are") + " ready. Press Share now.");
@@ -75,13 +91,14 @@
       made[each].files.forEach(function (f, i) { setTimeout(function () { API.saveBlob(f, f.name); }, i * 700); });
       if (window.isSecureContext) UI.toast(videos() + " downloaded instead. This browser has no share menu.", "ok");
       else UI.toast(videos() + " downloaded instead. iOS only shares from the secure address: " + API.httpsOrigin(), "bad");
+      done();
     }
     /* Nothing is awaited before navigator.share, see above. */
     function give() {
       if (!navigator.share) { save(); return; }
       var p;
       try { p = send(); } catch (e) { failed(e); return; }
-      p.then(function () { face("Share moment"); say(leftOut(made[each].st)); }, failed);
+      p.then(function () { face("Share moment"); say(leftOut(made[each].st)); done(); }, failed);
     }
 
     button.addEventListener("click", async function () {
@@ -94,12 +111,19 @@
       face("Preparing…");
       var ok = false;
       try {
-        var st = await make(false, each);
+        var st = await make(false, each), chosen = null;
         if (!st || !here()) return;
+        if (st.state === "choose") {
+          say("");
+          chosen = await choose(st);
+          if (!chosen || !here()) return;
+          st = await make(false, each, chosen);
+          if (!st || !here()) return;
+        }
         say("Copying " + (st.files.length === 1 ? "the video" : st.files.length + " videos") + " to this device…");
         var files = await fetchAll(st);
         ok = here();
-        if (ok) made[each] = { files: files, st: st };
+        if (ok) made[each] = { files: files, st: st, chosen: !!chosen };
       } catch (e) {
         if (here()) { say(""); UI.toast(e.message || "The moment could not be shared", "bad"); }
       } finally {

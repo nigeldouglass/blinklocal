@@ -118,7 +118,7 @@
     root.innerHTML = back + "<h1>" + esc(dayName(v.date)) + '</h1><p class="sub" style="margin-bottom:12px">' + esc(facts) + "</p>" +
       '<div class="stage clipstage"><video id="hlVideo" controls playsinline preload="metadata" poster="' + esc(API.highlightsPictureUrl(v)) + '" src="' + esc(API.highlightsFileUrl(v)) + '"></video></div>' +
       '<div class="ctl"><button class="btn pri" id="hlShare">' + icon("share") + 'Share</button><a class="btn" id="hlSave" href="' + esc(API.highlightsFileUrl(v, true)) + '">Download</a>' +
-        '<button class="btn" id="hlAgain">Make it again</button></div>' +
+        Speed.html() + '<button class="btn" id="hlAgain">Make it again</button></div>' +
       '<p class="muted gap" id="hlNote" role="status" hidden></p><div id="hlJob" class="gap"></div>' +
       '<p class="muted gap">Made ' + esc(V.recent(new Date(v.made_at * 1000).toISOString())) + "." +
         (v.early ? " The " + v.kind + " wasn't over, so later clips are missing." : "") +
@@ -133,6 +133,7 @@
 
     var $ = function (s) { return root.querySelector(s); };
     var video = $("#hlVideo"), button = $("#hlShare"), blob = null, busy = false;
+    Speed.bind(root, video);
     function say(t) { $("#hlNote").textContent = t || ""; $("#hlNote").hidden = !t; }
     function face(t) { button.innerHTML = icon("share") + t; }
 

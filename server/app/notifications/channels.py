@@ -9,8 +9,8 @@ A channel registers itself once:
 
 alert has every one of ALERT_KEYS, None where not known:
 
-    kind          motion, armed, low_battery, absence, system (admins) or
-                  test
+    kind          motion, armed, low_battery, absence, morning, system
+                  (admins) or test
     title         "Hedgehog at Upper nest box"
     message       the sentence and the time, ready to show
     camera, camera_id, clip_id

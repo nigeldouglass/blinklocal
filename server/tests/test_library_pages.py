@@ -62,6 +62,21 @@ class LibraryPagesTests(unittest.TestCase):
         for part in ('data-move="', "stripscroll", "ArrowLeft:", "Home:"):
             self.assertIn(part, strip)
 
+    def test_the_bar_under_the_timeline_can_be_dragged(self):
+        self.assertIn('bindBar($(".stripall span"))', js("timeline.js"))
+        # Dragging it on a phone must not pull the page down to sync.
+        self.assertIn(".stripall", js("sync.js"))
+
+    def test_every_recorded_video_has_the_speed_button(self):
+        for name, players in (("views.js", 2), ("highlights.js", 1)):
+            self.assertEqual(js(name).count("Speed.html()"), players)
+            self.assertEqual(js(name).count("Speed.bind(root, video)"), players)
+        # Without this a Moment would slow down again at its second clip.
+        self.assertIn("video.defaultPlaybackRate", js("speed.js"))
+        # Opening a page again starts at 1.0x: no speed is remembered.
+        self.assertIn("      set(1);\n    }", js("speed.js"))
+        self.assertNotIn("chosen", js("speed.js"))
+
     def test_the_timeline_zooms_without_pinching_too(self):
         strip = js("timeline.js")
         for part in ("touchmove", '"wheel"', '"gesturechange"', '"Zoom in"',

@@ -3,7 +3,8 @@
  * It shows the same clips as the list, after every filter: one line per
  * camera and a mark per clip. About four days fit across to begin with.
  * Pinching, Ctrl or Cmd with the wheel, the + and - keys and the two
- * buttons zoom. The rest is reached by swiping or with the arrows.
+ * buttons zoom. The rest is reached by swiping, with the arrows, or by
+ * pressing or dragging the thin bar underneath.
  * Tapping shows the nearest clip.
  * Dragging with a mouse, or by the upright line, looks through them.
  * ============================================================ */
@@ -123,9 +124,13 @@
     /* The dates, the arrows and the thin bar follow the view. */
     function moved() {
       if (!scroller()) return;
-      var bar = $(".stripall i");
-      bar.style.left = "min(" + first() / total * 100 + "%, 100% - 14px)";
+      /* How far along, from 0 to 1. The bar stays inside its line even at
+       * its narrowest, so dragging it to either end reaches the end. */
+      var bar = $(".stripall i"), spare = total - span(), along = spare > 1e-6 ? Math.min(1, first() / spare) : 0;
       bar.style.width = span() / total * 100 + "%";
+      bar.style.left = along * 100 + "%";
+      bar.style.transform = "translateX(" + -along * 100 + "%)";
+      bar.parentNode.classList.toggle("moves", spare > 1e-6);
       if (one()) return;
       var f = first(), a = Math.min(total - 1, Math.round(f)), b = Math.min(total - 1, Math.max(a, Math.round(f + span()) - 1));
       /* Close in, every day that shows counts, not only whole ones. */
@@ -216,6 +221,32 @@
       bindZoom(scroller(), function () { held = false; });
     }
 
+    /* The thin bar: drag it, or press beside it to bring it there. */
+    function bindBar(line) {
+      var bar = line.firstElementChild, grip = null, finger = null;
+      function move(ev) {
+        var room = line.clientWidth - bar.offsetWidth;
+        if (room > 0) show((ev.clientX - line.getBoundingClientRect().left - grip) / room * (total - span()));
+      }
+      line.addEventListener("pointerdown", function (ev) {
+        if (ev.button || finger !== null) return;
+        var r = bar.getBoundingClientRect(), x = ev.clientX - r.left;
+        finger = ev.pointerId;
+        grip = x >= 0 && x <= r.width ? x : r.width / 2;
+        try { line.setPointerCapture(finger); } catch (e) { /* the pointer has gone */ }
+        line.classList.add("held");
+        move(ev);
+      });
+      line.addEventListener("pointermove", function (ev) { if (ev.pointerId === finger) move(ev); });
+      ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (n) {
+        line.addEventListener(n, function (ev) {
+          if (ev.pointerId !== finger) return;
+          finger = null;
+          line.classList.remove("held");
+        });
+      });
+    }
+
     function bindZoom(s, letGo) {
       var two = null, was = 0;
       function inView(x) { return Math.max(0, Math.min(across(), x - s.getBoundingClientRect().left)); }
@@ -301,6 +332,7 @@
             }).join("") + '</p><div class="strippick"></div>' : '<p class="muted striphint">No clips on this day.</p>');
         if (!clips.length) return;
         bind($(".striptrack"));
+        bindBar($(".stripall span"));
         fit();
         if (many) show(total - span() - (o.place.back || 0));
         moved();

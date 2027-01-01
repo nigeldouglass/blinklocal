@@ -105,13 +105,15 @@ class MomentTests(unittest.TestCase):
         for n in (2, -1):
             self.assertEqual(self.web.get(f"/api/moments/share/{st['id']}/file?n={n}").status_code, 404)
 
-    def test_too_long_together_suggests_one_per_camera(self):
+    def test_too_long_for_one_camera_names_it(self):
         for cid, camera in (("1", "House"), ("2", "Shed"), ("3", "Gate")):
             self.clip(cid)
             self.store.update(cid, duration=600, camera=camera)
-        self.assertIn("Choose one video per camera", self.finish(self.ask())["error"])
+        self.assertEqual(self.finish(self.ask())["longest"]["camera"], "")
         self.store.update("2", duration=1500)
-        self.assertIn("The clips from Shed are 25 minutes long", self.finish(self.ask(per_camera=True))["error"])
+        st = self.finish(self.ask(per_camera=True))
+        self.assertEqual((st["state"], st["longest"]),
+                         ("choose", {"camera": "Shed", "seconds": 1500, "size": None}))
         self.store.update("2", duration=600)
         self.assertEqual(self.finish(self.ask(per_camera=True))["state"], "ready")
 
@@ -176,14 +178,43 @@ class MomentTests(unittest.TestCase):
         st = self.finish(self.ask())
         self.assertEqual((st["state"], st["left_out"]), ("ready", 1))
 
-    def test_too_long_says_so(self):
+    def test_too_long_for_messages_asks_what_is_wanted(self):
         for n in "123":
             self.clip(n)
             self.store.update(n, duration=600)
-        st = self.finish(self.ask())
-        self.assertEqual(st["state"], "failed")
-        self.assertIn("30 minutes long. Up to 20 minutes", st["error"])
+        for more in ({}, {"prepare": True}):
+            st = self.finish(self.ask(**more))
+            self.assertEqual((st["state"], st["longest"]["seconds"], st["files"]),
+                             ("choose", 1800, []))
         self.assertEqual(os.listdir(self.tmp), [])
+        st = self.finish(self.ask(length="fit"))
+        self.assertEqual((st["state"], st["trimmed"], st["left_out"]), ("ready", 1, 0))
+        self.assertAlmostEqual(st["seconds"], 2, delta=0.4)
+        st = self.finish(self.ask(length="whole"))
+        self.assertEqual((st["state"], st["trimmed"]), ("ready", 0))
+        self.assertAlmostEqual(st["seconds"], 3, delta=0.4)
+        self.assertEqual(self.ask(length="long").status_code, 400)
+
+    def test_too_large_for_messages_asks_as_well(self):
+        for n in "123":
+            self.clip(n)
+        size = os.path.getsize(self.store.share_path("1"))
+        with mock.patch.object(moments, "MESSAGE_BYTES", int(size * 2.5)):
+            st = self.finish(self.ask())
+            self.assertEqual((st["state"], st["longest"]["size"]), ("choose", 3 * size))
+            st = self.finish(self.ask(length="fit"))
+            self.assertEqual((st["state"], st["trimmed"]), ("ready", 1))
+            self.assertLessEqual(st["size"], moments.MESSAGE_BYTES)
+            self.assertEqual(self.finish(self.ask(length="whole"))["trimmed"], 0)
+
+    def test_clips_that_would_not_fit_are_not_fetched(self):
+        self.clip("1")
+        self.clip("2")
+        for n in "123":
+            self.store.update(n, duration=600)
+        st = self.finish(self.ask(length="fit"))
+        self.assertEqual((st["state"], st["trimmed"]), ("ready", 1))
+        self.assertEqual(self.store.get("3")["state"], "indexed")
 
     def test_one_at_a_time_and_stopped_when_the_page_has_gone(self):
         self.clip("1")

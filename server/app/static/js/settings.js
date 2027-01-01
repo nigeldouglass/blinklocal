@@ -876,6 +876,8 @@
     { id: "alertcams", group: "Alerts", icon: "cameras", title: "Alerts by camera", text: "Turn one off, pause it, or choose differently", words: "snooze pause mute camera zone", draw: function (b) { return window.AlertRules.cameras(b); } },
     { id: "packages", group: "Alerts", icon: "parcel", title: "Packages", text: "Alerts for deliveries, on cameras you choose", words: "package parcel delivery courier post front door", draw: function (b) { return window.AlertRules.packages(b); } },
     { id: "unusual", group: "Alerts", icon: "warn", title: "Unusual activity", text: "People at odd hours, animals that stop coming", words: "night person midnight hedgehog missing absent strange", draw: function (b) { return window.AlertRules.unusual(b); } },
+    { id: "described", group: "Alerts", icon: "spark", ai: true, title: "Alerts by description", text: "Say what to look for in your own words", words: "describe custom ai fox gate sentence", draw: function (b) { return window.AiAlerts.described(b); } },
+    { id: "morning", group: "Alerts", icon: "clock", ai: true, title: "Morning summary", text: "Last night's animals in one alert", words: "overnight daily digest report ai hedgehog", draw: function (b) { return window.AiAlerts.morning(b); } },
     { id: "quiet", group: "Alerts", icon: "moon", title: "Quiet hours", text: "Pause your alerts overnight", words: "night time notifications", draw: quiet },
     { id: "phones", group: "Alerts", icon: "phone", title: "Phone set-up", text: "Alerts, and an icon on your home screen", words: "install app certificate trust ntfy topic push subscribe iphone android password test", draw: phones },
     { id: "everyone", group: "Alerts", icon: "server", admin: true, title: "Alerts for everyone", text: "Low battery level and who gets alerts", words: "family people battery", draw: everyone },
@@ -907,11 +909,11 @@
             onSwitch: onSwitch, onField: onField, onClick: onClick, why: why, copy: copyText };
   function find(id) { return SECTIONS.filter(function (s) { return s.id === id; })[0] || null; }
 
-  var query = "";
+  var query = "", ai = null;   /* ai: what AiAlerts.now() last said */
   function menu(currentId) {
     var words = query.toLowerCase().split(/\s+/).filter(Boolean), html = "", group = "";
     SECTIONS.forEach(function (s) {
-      if (!s.group || (s.admin && !isAdmin())) return;
+      if (!s.group || (s.admin && !isAdmin()) || (s.ai && !(ai && window.AiAlerts.offered(ai, s.id)))) return;
       var hay = [s.group, s.title, s.text, s.words].join(" ").toLowerCase();
       if (!words.every(function (w) { return hay.indexOf(w) >= 0; })) return;
       if (s.group !== group) {
@@ -928,6 +930,12 @@
     var list = box.querySelector("#setMenu");
     list.innerHTML = menu(id);
     box.querySelector("#setFind").addEventListener("input", function () { query = this.value; list.innerHTML = menu(current); });
+    /* Some settings are only listed while an AI is connected. */
+    window.AiAlerts.now().then(function (now) {
+      var before = JSON.stringify(ai);
+      ai = now;
+      if (list.isConnected && JSON.stringify(ai) !== before && !list.contains(document.activeElement)) list.innerHTML = menu(current);
+    });
   }
   var current = null;
 

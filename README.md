@@ -59,7 +59,8 @@ The pictures use demo data, with plain colours in place of camera pictures.
 - A library of every clip, searched by word, camera, tag or date, with favourites.
 - A timeline above the list, with a line for each camera. Swipe back to the oldest clip. It follows the filters you choose.
 - A **Sync now** button that asks the USB drive for new clips, and the time of the last check.
-- Clips recorded close together, by one camera or several, are shown and played as one Moment. The gap is 45 seconds unless you change it. Share it as one video or as one per camera.
+- Clips recorded close together, by one camera or several, are shown and played as one Moment. The gap is 45 seconds unless you change it. Share it as one video or as one per camera, cut to what Messages takes or whole.
+- Play clips, Moments and highlights slower, or at up to four times the speed.
 - Tag, share, download or delete several clips at once.
 - AI tags and a one-sentence description for each clip, from a model at home or an online one. Optional.
 - A diary of animal visits: which animals, on which cameras, at what hours, and trends by week.
@@ -77,6 +78,7 @@ The pictures use demo data, with plain colours in place of camera pictures.
 - Phone alerts through ntfy or Home Assistant, with a picture and the AI's description.
 - Each person chooses their own cameras, subjects and quiet hours.
 - Alerts for people at odd hours, and for an animal that stops turning up.
+- With an AI connected: alerts for what you describe, such as "a fox near the gate", and a morning summary of the night's animals.
 
 **Running it**
 
@@ -200,7 +202,7 @@ The app has four pages: Home, Cameras, Library and Settings. Home shows the late
 - **Check for new clips:** press **Sync now** on Home, or the round arrow in the Library. In the app on your Home Screen you can also pull the page down. The time of the last check is under the title.
 - **Watch live:** press a camera's picture on Home or Cameras. One camera plays at a time, and Blink ends a live view after about five minutes. **Record** keeps it in the library.
 - **Find a clip:** open the Library and type a camera, a tag or a few words. Filters narrow it by camera, by what was seen and by date.
-- **Look back:** swipe the timeline above the list, or use its arrows, to go to earlier days. Tap it to see the clip at that time. Pinch it, press **+** or **−**, or hold Ctrl or Cmd and scroll with a mouse to zoom in to a few hours or out to every day. **One day** shows a single day.
+- **Look back:** swipe the timeline above the list, drag the bar under it or use its arrows to go to earlier days. Tap it to see the clip at that time. Pinch it, press **+** or **−**, or hold Ctrl or Cmd and scroll with a mouse to zoom in to a few hours or out to every day. **One day** shows a single day.
 - **See which animals visit:** open **Diary** in the Library. Choose an animal to see where and when it was noted, and every visit.
 - **Get a new camera picture:** press the three dots under the camera on the Cameras page. Motion detection for that camera is there too.
 - **Change several clips:** press **Select** in the Library, tick them, and choose from the bar at the bottom.
@@ -215,7 +217,7 @@ The app never deletes anything from the USB drive or your Blink account. **Setti
 | Group | Pages |
 |---|---|
 | Account | Sign-in, Blink account, Family accounts, Appearance, About this app |
-| Alerts | What to alert, Alerts by camera, Packages, Unusual activity, Quiet hours, Phone set-up, Alerts for everyone, Alerts from the Blink app |
+| Alerts | What to alert, Alerts by camera, Packages, Unusual activity, Alerts by description and Morning summary (both only while an AI is connected), Quiet hours, Phone set-up, Alerts for everyone, Alerts from the Blink app |
 | Cameras and clips | Camera pictures, Regular photos, Saving clips, Clip pictures, Moments, Copies for sharing, Highlights, Arming schedule, USB drive |
 | AI | Tags and summaries, Tags the AI can use, AI server, Models, Tag older clips, Learning from corrections |
 | Smart home | Home Assistant, Apple Home |

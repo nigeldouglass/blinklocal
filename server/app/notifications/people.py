@@ -24,6 +24,8 @@ _lock = threading.RLock()
 
 MAX_SUBJECTS = 40
 MAX_CAMERAS = 64
+MAX_DESCRIBED = 10
+DESCRIBED_LENGTH = 80
 
 
 def _path() -> str:
@@ -95,6 +97,10 @@ def starting_settings() -> dict[str, Any]:
                        "cameras": [], "in_quiet_hours": False},
             "absence": {"enabled": False, "animals": ["hedgehog"], "nights": 3},
         },
+        # What to look for in a clip, in the person's own words (described.py).
+        "described": {"enabled": False, "texts": []},
+        # Last night in one alert, at a time they choose (morning.py).
+        "morning": {"enabled": False, "time": "08:00"},
         # Channel name -> on. One that is missing uses its own default.
         "channels": {},
     }
@@ -113,6 +119,10 @@ def get_settings(user_id: str) -> dict[str, Any]:
                 if isinstance(kept, dict):
                     was.update({k: v for k, v in kept.items()
                                 if isinstance(v, type(was.get(k)))})
+        elif key in ("described", "morning"):
+            if isinstance(value, dict):
+                out[key].update({k: v for k, v in value.items()
+                                 if isinstance(v, type(out[key].get(k)))})
         elif key in ("camera_subjects", "package_cameras", "group_nearby",
                      "ntfy_updates") and not isinstance(value, type(out[key])):
             pass  # damaged by hand
@@ -136,7 +146,7 @@ def update_settings(user_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     with _lock:
         now = get_settings(user_id)
         for key, value in clean.items():
-            if key in ("quiet_hours", "channels"):
+            if key in ("quiet_hours", "channels", "described", "morning"):
                 now[key] = {**now[key], **value}
             elif key == "camera_subjects":
                 same = {n.lower() for n in value}
@@ -184,6 +194,10 @@ def _validate(patch: Any) -> dict[str, Any]:
             clean[key] = dict(zip(names, map(_choice, value.values()), strict=True))
         elif key == "unusual":
             clean[key] = _unusual(value)
+        elif key == "described":
+            clean[key] = _described(value)
+        elif key == "morning":
+            clean[key] = _morning(value)
         elif key == "quiet_hours":
             clean[key] = settings_store.validate_quiet_hours(value)
         elif key == "channels":
@@ -223,6 +237,37 @@ def _choice(value: Any) -> dict[str, Any] | None:
             or value["about"] not in ("any", "chosen")):
         raise ValueError("A camera's choice needs about (any or chosen) and subjects.")
     return {"about": value["about"], "subjects": _words(value["subjects"])}
+
+
+def _described(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict) or not value or set(value) - {"enabled", "texts"}:
+        raise ValueError("described needs enabled or texts.")
+    clean = dict(value)
+    if not isinstance(value.get("enabled", False), bool):
+        raise ValueError("enabled must be true or false.")
+    if "texts" in value:
+        texts = value["texts"]
+        if (not isinstance(texts, list) or len(texts) > MAX_DESCRIBED
+                or not all(isinstance(t, str) for t in texts)):
+            raise ValueError(f"You can have up to {MAX_DESCRIBED} descriptions.")
+        texts = [" ".join(t.split()) for t in texts]
+        if not all(3 <= len(t) <= DESCRIBED_LENGTH and t.isprintable() for t in texts):
+            raise ValueError(f"Use 3 to {DESCRIBED_LENGTH} characters.")
+        clean["texts"] = list({t.lower(): t for t in reversed(texts)}.values())[::-1]
+    return clean
+
+
+def _morning(value: Any) -> dict[str, Any]:
+    from . import morning
+    if not isinstance(value, dict) or not value or set(value) - {"enabled", "time"}:
+        raise ValueError("morning needs enabled or time.")
+    if not isinstance(value.get("enabled", False), bool):
+        raise ValueError("enabled must be true or false.")
+    if "time" in value:
+        at = settings_store.validate_quiet_hours({"start": value["time"]})["start"]
+        if not morning.EARLIEST <= at <= morning.LATEST:
+            raise ValueError("Choose a time from 4:00 AM to 11:00 AM.")
+    return dict(value)
 
 
 def _unusual(value: Any) -> dict[str, Any]:
