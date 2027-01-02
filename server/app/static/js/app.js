@@ -315,6 +315,8 @@
     if (from === "library" && !isWide()) V.libPlace.y = render.y || 0;
     if (from === "diary") left[from] = render.y || 0;
     if (loc.route !== "clip") V.back = null;
+    /* The timeline keeps its place only between the Library and a clip. */
+    if (from === null || (loc.route !== "library" && loc.route !== "clip")) V.timelineToday();
     V.onLeave();                        /* a live picture stops; a recording saves */
     window.Settings.onLeave();          /* long jobs carry on, polling stops */
     if (from === "settings") V.forgetAi();      /* it may have been set up there */

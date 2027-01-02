@@ -430,6 +430,8 @@ dialog.speed:focus{outline:none}
 .th .faved svg.i{width:15px;height:15px;fill:currentColor}
 .th .from{position:absolute;left:6px;bottom:6px;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:rgba(0,0,0,.72);color:#fff}
 .th .from.live{color:#FF7B72}
+.th .from.usb{color:#5FD598}
+.th .from.undecided{color:#FFC24B}
 .th .from svg.i{width:15px;height:15px}
 .kid .th .from{left:3px;bottom:3px;width:20px;height:20px}
 .kid .th .faved{left:3px;top:3px;width:20px;height:20px}

@@ -123,7 +123,8 @@
     }
     /* The dates, the arrows and the thin bar follow the view. */
     function moved() {
-      if (!scroller()) return;
+      /* A page that has closed measures 0 and must not note its place. */
+      if (!scroller() || !el.isConnected) return;
       /* How far along, from 0 to 1. The bar stays inside its line even at
        * its narrowest, so dragging it to either end reaches the end. */
       var bar = $(".stripall i"), spare = total - span(), along = spare > 1e-6 ? Math.min(1, first() / spare) : 0;
@@ -183,6 +184,12 @@
       if (same) return;
       box.innerHTML = V.clipCard(c) + (one() ? "" : '<button class="linkb" data-day="' + D.key(c.timestamp) + '">Show only ' + D.show(D.key(c.timestamp)) + "</button>");
       box.querySelectorAll("img").forEach(function (m) { m.loading = "eager"; });
+    }
+    /* Until somebody moves it, the line stands at the present moment. */
+    function lineToday() {
+      var x = (Date.now() - from) / (to - from);
+      $(".stripline").style.left = x * 100 + "%";
+      $(".stripline").hidden = x < 0 || x > 1;
     }
     function nearest(x) {
       var best = 0, gap = 2;
@@ -287,7 +294,7 @@
     }
     /* Keep the same days in view when the page changes width. */
     if (window.ResizeObserver) new ResizeObserver(function () {
-      if (el.hidden || !scroller()) return;
+      if (el.hidden || !scroller() || !el.isConnected) return;
       fit();
       if (!one()) show(total - span() - (o.place.back || 0));
       moved();
@@ -337,6 +344,7 @@
         if (many) show(total - span() - (o.place.back || 0));
         moved();
         if (now() >= 0) pick(now());
+        else if (!o.place.at) lineToday();
       }
     };
   };

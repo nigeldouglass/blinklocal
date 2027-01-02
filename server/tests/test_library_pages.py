@@ -47,6 +47,33 @@ class LibraryPagesTests(unittest.TestCase):
         self.assertIn("clipThumb(Object.assign({}, row[row.length - 1]",
                       js("views.js"))
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_a_clip_gone_from_the_drive_is_crossed_out(self):
+        """Amber until somebody decides, then plain. Never for a live one."""
+        views = js("views.js")
+        source = ("function isLive(c)" +
+                  views.split("function isLive(c)", 1)[1].split("\n", 1)[0] +
+                  "\nfunction isGone(c)" +
+                  views.split("function isGone(c)", 1)[1]
+                       .split("function nothingWord", 1)[0])
+        run = subprocess.run(["node", "-e", source + """
+          function icon(n) { return "<" + n + ">"; }
+          var on = {in_manifest: true, cached: true};
+          var gone = {in_manifest: false, cached: true};
+          var kept = {in_manifest: false, cached: true, keep_copy: {by: "A"}};
+          var live = {in_manifest: false, cached: true, source: "live"};
+          console.log(JSON.stringify([[on], [gone], [kept], [live], [on, gone]]
+            .map(function (row) {
+              var m = sourceMark(row[0], row);
+              return [/<(usb|usboff|record)>/.exec(m)[1], / undecided"/.test(m)];
+            })));"""], capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(run.stdout),
+                         [["usb", False], ["usboff", True], ["usboff", False],
+                          ["record", False], ["usboff", True]])
+
+    def test_clips_gone_from_the_drive_have_their_own_filter(self):
+        self.assertIn('label: "Not on USB", test: isGone', js("views.js"))
+
     def test_a_moment_follows_the_finger(self):
         views = js("views.js")
         moved = views.split('bar.addEventListener("input"', 1)[1]
@@ -61,6 +88,13 @@ class LibraryPagesTests(unittest.TestCase):
         strip = js("timeline.js")
         for part in ('data-move="', "stripscroll", "ArrowLeft:", "Home:"):
             self.assertIn(part, strip)
+
+    def test_the_timeline_starts_at_today_unless_a_clip_was_open(self):
+        self.assertIn('if (from === null || (loc.route !== "library" && '
+                      'loc.route !== "clip")) V.timelineToday();', js("app.js"))
+        self.assertIn("else if (!o.place.at) lineToday();", js("timeline.js"))
+        # A closed page measures 0 and would note the oldest days.
+        self.assertEqual(js("timeline.js").count("!el.isConnected"), 2)
 
     def test_the_bar_under_the_timeline_can_be_dragged(self):
         self.assertIn('bindBar($(".stripall span"))', js("timeline.js"))

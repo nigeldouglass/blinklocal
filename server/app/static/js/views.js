@@ -40,6 +40,7 @@
     sound: '<path d="M4 10v4h4l5 4V6L8 10zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/>',
     full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     usb: '<g transform="rotate(45 12 12)"><path d="M9 9V3h6v6"/><rect x="7.500" y="9" width="9" height="13" rx="2"/><path d="M11 6v.1M13 6v.1" stroke-width="2.200"/></g>',
+    usboff: '<g transform="rotate(45 12 12)"><path d="M9 9V3h6v6"/><rect x="7.500" y="9" width="9" height="13" rx="2"/><path d="M11 6v.1M13 6v.1" stroke-width="2.200"/></g><path d="M4 4l16 16" stroke="#000" stroke-width="6"/><path d="M4 4l16 16"/>',
     more: '<path d="M5.500 12h.1M12 12h.1M18.500 12h.1" stroke-width="3.400"/>',
     record: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.500" fill="currentColor"/>',
     picture: '<rect x="3.500" y="6" width="17" height="13" rx="2.500"/><circle cx="12" cy="12.500" r="3.200"/>',
@@ -313,20 +314,31 @@
   window.__thumbFail = function (img) { img.remove(); };
 
   /* count: how many clips the picture stands for, when several. */
-  function clipThumb(c, showLength, count) {
+  function clipThumb(c, showLength, count, row) {
     var src = API.isMockThumb(c) ? "" : API.clipThumbUrl(c.id);
     return '<span class="th ph">' +
       (src ? '<img src="' + esc(src) + '" alt="" loading="lazy" onerror="window.__thumbFail(this)">' : "") +
       (showLength && c.duration_label ? "<em>" + esc(c.duration_label) + "</em>" : "") +
       (c.favourite ? '<span class="faved">' + icon("star") + '<span class="sr">Favourite</span></span>' : "") +
-      (count > 1 ? '<span class="several" aria-hidden="true">' + icon("stack") + count + "</span>" : "") + sourceMark(c) + "</span>";
+      (count > 1 ? '<span class="several" aria-hidden="true">' + icon("stack") + count + "</span>" : "") + sourceMark(c, row) + "</span>";
   }
+  /* No longer on the sync module's USB drive, though it once was. */
+  function isGone(c) { return c.in_manifest === false && !isLive(c); }
+  /* Gone, and an admin still has to keep or delete this server's copy.
+   * The same rule as is_waiting in clips/keep.py. */
+  function isUndecided(c) { return isGone(c) && !!c.cached && !c.keep_copy && !c.favourite && !c.source; }
+
   /* Where a clip came from: recorded here from the live view, or by the
-   * camera itself onto the sync module's USB drive. */
-  function sourceMark(c) {
-    var word = isLive(c) ? "Recorded live" : "From the sync module";
-    return '<span class="from' + (isLive(c) ? " live" : "") + '" title="' + word + '">' + icon(isLive(c) ? "record" : "usb") +
-      (isLive(c) ? "" : '<span class="sr">' + word + "</span>") + "</span>";
+   * camera itself onto the sync module's USB drive. The stick is green, and crossed
+   * out once the clip has gone from the drive, and amber until somebody
+   * decides what happens to the copy. A group is marked if any clip is. */
+  function sourceMark(c, row) {
+    if (isLive(c)) return '<span class="from live" title="Recorded live">' + icon("record") + "</span>";
+    var all = row || [c], gone = all.filter(isGone).length, ask = all.some(isUndecided);
+    var word = !gone ? "From the sync module"
+      : (gone < all.length ? "Some clips are no longer" : "No longer") + " on the sync module" + (ask ? ". Keep or delete not decided yet" : "");
+    return '<span class="from' + (ask ? " undecided" : gone ? "" : " usb") + '" title="' + word + '">' + icon(gone ? "usboff" : "usb") +
+      '<span class="sr">' + word + "</span></span>";
   }
 
   function nothingWord(c) { return isBlocked(c) ? "View blocked" : "Nothing spotted"; }
@@ -362,7 +374,7 @@
     var mostlyBlocked = row.filter(isBlocked).length > row.length / 2;
     /* The picture is the clip that came first; rows run newest first. */
     var top = clipThumb(Object.assign({}, row[row.length - 1], { favourite: row.some(function (x) { return x.favourite; }) },
-      moment ? { duration_label: lengthOf(row) } : null), moment, row.length) +
+      moment ? { duration_label: lengthOf(row) } : null), moment, row.length, row) +
       '<span class="t"><b>' + esc(cameraNames(row)) + "</b>" +
       "<small>" + esc(stampDate(row[row.length - 1].timestamp)) + " · " + esc(clockRange(row)) + "</small>" +
       '<span class="pills">' + (tags.length ? tags.map(function (x) {
@@ -392,7 +404,7 @@
     var id = moment ? MOMENT + row[0].id : c.id, said = c.ai_summary ? esc(cap(c.ai_summary)) : "";
     var tags = rowTags(row).slice(0, 3).map(function (x) { return '<span class="pill' + (x.mine ? " mine" : "") + '">' + esc(cap(x.tag)) + "</span>"; }).join("");
     return '<a class="lead" href="' + clipHref(id) + '" data-clip="' + esc(id) + '">' +
-      clipThumb(moment ? Object.assign({}, c, { duration_label: lengthOf(row) }) : c, true, moment ? row.length : 0) +
+      clipThumb(moment ? Object.assign({}, c, { duration_label: lengthOf(row) }) : c, true, moment ? row.length : 0, moment ? row : null) +
       '<span class="lt"><b>' + esc(cameraNames(row)) + "</b><small>" + esc(stampDate(c.timestamp)) + " · " + esc(group ? clockRange(row) : clock(c.timestamp)) + "</small>" +
       (group ? '<span class="pills">' + tags + "</span><p>" + (moment ? "<b>" + rowCount(row) + "</b>. Play as one video" : "The first of <b>" + rowCount(row) + "</b>") + "</p>"
         : pills(c) + (said ? "<p>" + said + "</p>" : "")) + "</span></a>";
@@ -638,7 +650,7 @@
         var c = row[0], s = rowTags(row).map(function (x) { return cap(x.tag); }).join(", ");
         var many = row.length > 1 && V.momentsOn();
         if (many) ROWS[c.id] = row;
-        return '<a class="kid" href="' + clipHref(many ? MOMENT + c.id : c.id) + '">' + clipThumb(c, false) +
+        return '<a class="kid" href="' + clipHref(many ? MOMENT + c.id : c.id) + '">' + clipThumb(c, false, 0, row) +
           "<span><b>" + esc(s || nothingWord(c)) + "</b><br><small>" + esc(stampDate(c.timestamp)) + " · " +
           esc(clock(c.timestamp)) + (row.length > 1 ? " · " + row.length + " clips" : "") + "</small></span></a>";
       }).join("") : '<div class="card empty"><p style="margin:0">No clips from this camera yet.</p></div>';
@@ -1228,6 +1240,9 @@
   var LIB_FILTER_KEY = "blink-lib-filters";
   var KINDS = [
     { id: "", label: "All", test: function () { return true; } },
+    /* Left out when there are none. The oldest clips go first, so without
+     * this they are many rows down. */
+    { id: "gone", label: "Not on USB", test: isGone, spare: true },
     { id: "favourites", label: "Favourites", test: function (c) { return !!c.favourite; } },
     { id: "animals", label: "Animals", test: function (c) { return hasAny(c, ANIMALS); } },
     { id: "people", label: "People", test: function (c) { return hasAny(c, PEOPLE); } },
@@ -1241,6 +1256,8 @@
       q: String(f.q || ""), cam: String(f.cam || ""), kind: String(f.kind || ""),
       day: ["today", "yesterday", "older", "custom"].indexOf(f.day) >= 0 ? f.day : "",
       from: custom ? DateRange.clean(f.from) : "", to: custom ? DateRange.clean(f.to) : "",
+      /* The day was chosen on the timeline, not in the Filter panel. */
+      strip: custom && !!f.strip,
       tags: Array.isArray(f.tags) ? f.tags.map(String) : [],
       /* Set by a report: exactly the clips behind one of its figures. */
       only: f.only && Array.isArray(f.only.ids) ? { label: String(f.only.label || ""), ids: f.only.ids.map(String) } : null
@@ -1260,6 +1277,13 @@
   var PAGE = 40;
   var libPlace = { shown: PAGE, open: {}, y: 0 };
   V.libPlace = libPlace;
+  /* The timeline starts at today again, with any day chosen on it let go.
+   * The router calls this on every page but the Library and a clip. */
+  V.timelineToday = function () {
+    libPlace.at = "";
+    libPlace.back = libPlace.across = 0;
+    if (libFilters.strip) V.saveLibFilters(Object.assign({}, libFilters, { day: "" }));
+  };
   /* An old link to one day of the timeline. */
   V.showDay = function (key) {
     if (DateRange.clean(key)) V.saveLibFilters({ day: "custom", from: key, to: key });
@@ -1362,6 +1386,7 @@
       day: function (key) {
         f.day = key ? "custom" : "";
         f.from = f.to = key;
+        f.strip = !!key;
         changed();
         controls();
       }
@@ -1375,7 +1400,7 @@
     var drawDates = DateRange.bind(root, {
       id: "fDate", min: firstDay(clips),
       get: function () { return f; },
-      set: function (from, to) { f.from = from; f.to = to; changed(); }
+      set: function (from, to) { f.from = from; f.to = to; f.strip = false; changed(); }
     });
 
     function controls() {
@@ -1406,7 +1431,7 @@
       $("#fBtn").innerHTML = icon("filter") + "<span>Filter" + (n ? " (" + n + ")" : "") + "</span>";
       $("#libCount").textContent = found.length === clips.length ? clips.length + (clips.length === 1 ? " clip" : " clips")
         : found.length + " of " + clips.length + " clips";
-      $("#fKinds").innerHTML = KINDS.map(function (k) {
+      $("#fKinds").innerHTML = KINDS.filter(function (k) { return !k.spare || f.kind === k.id || rest.some(k.test); }).map(function (k) {
         return '<button class="chip" data-kind="' + k.id + '" aria-pressed="' + (f.kind === k.id) + '">' + k.label +
           " <span>" + rest.filter(k.test).length + "</span></button>";
       }).join("");
@@ -1454,7 +1479,7 @@
       typing = setTimeout(function () { f.q = $("#q").value.trim(); changed(); }, 200);
     });
     $("#fCam").addEventListener("change", function () { f.cam = this.value; changed(); });
-    $("#fDay").addEventListener("change", function () { f.day = this.value; changed(); controls(); });
+    $("#fDay").addEventListener("change", function () { f.day = this.value; f.strip = false; changed(); controls(); });
     $("#fDates").addEventListener("click", function () { f.day = ""; changed(); controls(); $("#fBtn").focus(); });
     $("#fOnly").addEventListener("click", function () { f.only = null; changed(); $("#fBtn").focus(); });
     panel.addEventListener("change", function (ev) {
